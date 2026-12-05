@@ -6,21 +6,18 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.BitmapShader;
 import android.graphics.Typeface;
-import android.graphics.Matrix;
 import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.ToneGenerator;
+import android.media.AudioTrack;
 import android.net.ConnectivityManager;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -35,12 +32,9 @@ import android.location.LocationManager;
 import android.provider.OpenableColumns;
 import android.util.Xml;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
@@ -96,8 +90,7 @@ public class MainActivity extends Activity {
     private static final int SFX_THEME_ROAD = 8;
     private static final int SFX_THEME_NATURE = 9;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private final Handler sfxHandler = new Handler(Looper.getMainLooper());
-    private ToneGenerator sfxTone;
+    private final ExecutorService audio = Executors.newSingleThreadExecutor();
     private TextView petGreeting;
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
@@ -144,15 +137,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
-        try {
-            sfxTone = new ToneGenerator(AudioManager.STREAM_MUSIC, 72);
-        } catch (RuntimeException ignored) {
-            sfxTone = null;
-        }
         buildUi();
         showMode("expression");
         showIntro();
-        rootLayout.postDelayed(() -> promptPetNameIfNeeded(false), 3900L);
+        rootLayout.postDelayed(() -> promptPetNameIfNeeded(false), 3150L);
     }
 
     private String getPetName() {
@@ -181,9 +169,14 @@ public class MainActivity extends Activity {
                     recordCompanionActivity("Nama pet diatur • " + value);
                     setStatus("Senang berkenalan dengan " + value + "!");
                 })
+                .setNegativeButton(allowCancel ? "BATAL" : "LEWATI", (d, which) -> {
+                    if (!allowCancel) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", "Mochi").apply();
+                        if (petGreeting != null) petGreeting.setText("Halo, aku Mochi!");
+                        setStatus("Nama pet bisa diganti kapan saja dari profil.");
+                    }
+                })
                 .create();
-        if (allowCancel) dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "BATAL",
-                (d, which) -> d.dismiss());
         dialog.setOnShowListener(d -> nameInput.requestFocus());
         dialog.show();
     }
@@ -203,33 +196,96 @@ public class MainActivity extends Activity {
         setStatus(sfxEnabled ? "Efek suara Mochi aktif." : "Efek suara Mochi dimatikan.");
     }
 
+    private static final int SFX_SAMPLE_RATE = 22050;
+
     private void playSfx(int effect) {
-        if (!sfxEnabled || sfxTone == null) return;
+        if (!sfxEnabled || effect == SFX_STARTUP) return;
         try {
-            switch (effect) {
-                case SFX_STARTUP:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 150);
-                    break;
-                case SFX_SUCCESS:
-                case SFX_HAPPY:
-                case SFX_THEME_EXPRESSION:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_ACK, 125);
-                    break;
-                case SFX_ERROR:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_NACK, 155);
-                    break;
-                case SFX_NAVIGATION:
-                case SFX_THEME_ROAD:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 145);
-                    break;
-                case SFX_THEME_NATURE:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP, 185);
-                    break;
-                default:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP, 90);
-                    break;
-            }
+            audio.execute(() -> {
+                short[] samples = buildEarconSamples(effect);
+                AudioTrack track = null;
+                try {
+                    int bytes = samples.length * 2;
+                    track = new AudioTrack(AudioManager.STREAM_MUSIC, SFX_SAMPLE_RATE,
+                            AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                            Math.max(bytes, AudioTrack.getMinBufferSize(SFX_SAMPLE_RATE,
+                                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)),
+                            AudioTrack.MODE_STATIC);
+                    if (track.getState() != AudioTrack.STATE_INITIALIZED) return;
+                    track.setVolume(0.68f);
+                    track.write(samples, 0, samples.length);
+                    track.play();
+                    Thread.sleep(samples.length * 1000L / SFX_SAMPLE_RATE + 35L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException ignored) {
+                } finally {
+                    if (track != null) {
+                        try {
+                            if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) track.stop();
+                        } catch (RuntimeException ignored) { }
+                        track.release();
+                    }
+                }
+            });
         } catch (RuntimeException ignored) { }
+    }
+
+    private short[] buildEarconSamples(int effect) {
+        final double[] frequencies;
+        final double[] offsets;
+        final double amplitude;
+        final double duration;
+        switch (effect) {
+            case SFX_HAPPY:
+                frequencies = new double[]{784.0, 988.0, 1174.7};
+                offsets = new double[]{0.0, 0.055, 0.11};
+                amplitude = 0.105;
+                duration = 0.30;
+                break;
+            case SFX_SUCCESS:
+                frequencies = new double[]{659.25, 880.0};
+                offsets = new double[]{0.0, 0.075};
+                amplitude = 0.10;
+                duration = 0.27;
+                break;
+            case SFX_ERROR:
+                frequencies = new double[]{440.0, 349.23};
+                offsets = new double[]{0.0, 0.085};
+                amplitude = 0.075;
+                duration = 0.29;
+                break;
+            case SFX_NAVIGATION:
+                frequencies = new double[]{587.33, 783.99};
+                offsets = new double[]{0.0, 0.095};
+                amplitude = 0.085;
+                duration = 0.30;
+                break;
+            default:
+                frequencies = new double[]{739.99};
+                offsets = new double[]{0.0};
+                amplitude = 0.07;
+                duration = 0.19;
+                break;
+        }
+        short[] pcm = new short[(int) (SFX_SAMPLE_RATE * duration)];
+        for (int i = 0; i < pcm.length; i++) {
+            double time = i / (double) SFX_SAMPLE_RATE;
+            double value = 0.0;
+            for (int note = 0; note < frequencies.length; note++) {
+                double age = time - offsets[note];
+                if (age < 0.0 || age > 0.22) continue;
+                double attack = Math.min(1.0, age / 0.012);
+                double envelope = attack * Math.exp(-age * 15.0);
+                double phase = 2.0 * Math.PI * frequencies[note] * age;
+                double bell = Math.sin(phase) + 0.28 * Math.sin(phase * 2.01)
+                        + 0.10 * Math.sin(phase * 3.98);
+                value += bell * envelope;
+            }
+            double normalized = Math.max(-1.0, Math.min(1.0, value * amplitude));
+            pcm[i] = (short) (normalized * 32767.0);
+        }
+        return pcm;
     }
 
     private void showIntro() {
@@ -243,7 +299,7 @@ public class MainActivity extends Activity {
                 rootLayout.removeView(introOverlay);
                 introOverlay = null;
             }
-        }, 3650L);
+        }, 2850L);
     }
 
     private void buildUi() {
@@ -266,7 +322,7 @@ public class MainActivity extends Activity {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(dp(12), 0, 0, 0);
         heading.addView(text("MOCHI BUDDY", 23, Color.WHITE, true));
-        heading.addView(text("ROBOT COMPANION  •  ESP32-C3  •  OLED", 9, MUTED, false));
+        heading.addView(text("ROBOT COMPANION  •  ESP32-C3  •  OLED", 10, MUTED, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         soundButton = button("♫", false);
         soundButton.setTextSize(19);
@@ -283,17 +339,17 @@ public class MainActivity extends Activity {
         hero.setOrientation(LinearLayout.HORIZONTAL);
         hero.setPadding(dp(16), dp(12), dp(10), dp(10));
         GradientDrawable heroBackground = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF293548, 0xFF443C3B});
-        heroBackground.setCornerRadius(dp(20));
-        heroBackground.setStroke(dp(1), 0xFF596477);
+                new int[]{0xFF1B3A3D, 0xFF30434A});
+        heroBackground.setCornerRadius(dp(22));
+        heroBackground.setStroke(dp(1), 0xFF54756F);
         hero.setBackground(heroBackground);
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
-        heroCopy.addView(text("PENDAMPING ROBOT PRIBADIMU", 9, ACCENT, true));
-        petGreeting = text("Halo, aku " + getPetName() + "!", 19, Color.WHITE, true);
+        heroCopy.addView(text("PENDAMPING ROBOT PRIBADIMU", 11, ACCENT, true));
+        petGreeting = text("Halo, aku " + getPetName() + "!", 21, Color.WHITE, true);
         petGreeting.setPadding(0, dp(5), 0, dp(4));
         heroCopy.addView(petGreeting);
-        heroCopy.addView(text("Ekspresi • Perawatan • Navigasi • Petualangan", 10, 0xFFD2D9E4, false));
+        heroCopy.addView(text("Ekspresi • Perawatan • Navigasi • Petualangan", 12, 0xFFE0EAE7, false));
         hero.addView(heroCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         hero.addView(new MochiMascotView(this), new LinearLayout.LayoutParams(dp(112), dp(108)));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
@@ -302,7 +358,7 @@ public class MainActivity extends Activity {
         heroLp.bottomMargin = dp(8);
         page.addView(hero, heroLp);
 
-        TextView intro = text("Pilih aktivitas Mochi dari tiga menu di bawah ini.", 12, MUTED, false);
+        TextView intro = text("Pilih aktivitas Mochi dari tiga menu di bawah ini.", 13, MUTED, false);
         intro.setPadding(dp(3), dp(4), 0, dp(12));
         page.addView(intro);
 
@@ -387,11 +443,9 @@ public class MainActivity extends Activity {
         modeContainer.removeAllViews();
         modeContainer.setAlpha(0f);
         modeContainer.setTranslationY(dp(10));
-        int themeBase = "navigation".equals(mode) ? 0xFF101E30
-                : ("gpx".equals(mode) ? 0xFF13251F : 0xFF201B2B);
-        if (mainScroll != null) mainScroll.setBackgroundColor(themeBase);
+        if (mainScroll != null) mainScroll.setBackgroundColor(BG);
         modeContainer.addView(new ModeThemeView(this, mode), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(142)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(154)));
         if ("expression".equals(mode)) showOledMode();
         else if ("navigation".equals(mode)) showNavigationMode();
         else showGpxMode();
@@ -1592,13 +1646,10 @@ public class MainActivity extends Activity {
     }
 
     private void styleTab(Button target, boolean selected) {
-        int active = target == mapsTab ? 0xFF8BC7FF
-                : (target == gpxTab ? 0xFF9AD7A5 : 0xFFF0B7D2);
-        int stroke = target == mapsTab ? 0xFF477AA5
-                : (target == gpxTab ? 0xFF477B58 : 0xFF8A5876);
-        target.setBackground(roundRect(selected ? active : 0xFF252C38,
-                selected ? stroke : 0xFF4B5668, 13));
-        target.setTextColor(selected ? 0xFF17202A : Color.WHITE);
+        target.setBackground(roundRect(selected ? MINT : 0xFF20323A,
+                selected ? 0xFF5CA78D : 0xFF344B50, 14));
+        target.setTextColor(selected ? 0xFF10221D : 0xFFE8F0ED);
+        target.setTextSize(12);
     }
 
     private final class ModeThemeView extends View {
@@ -1689,12 +1740,14 @@ public class MainActivity extends Activity {
         view.setTextSize(size);
         view.setTextColor(color);
         view.setLineSpacing(dp(2), 1.0f);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTypeface(Typeface.create(bold ? "sans-serif-rounded" : "sans-serif",
+                bold ? Typeface.BOLD : Typeface.NORMAL));
         return view;
     }
 
     private TextView sectionTitle(String value) {
-        TextView view = text(value, 13, Color.WHITE, true);
+        TextView view = text(value, 14, ACCENT, true);
+        view.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
         view.setPadding(0, 0, 0, dp(10));
         return view;
     }
@@ -1719,28 +1772,24 @@ public class MainActivity extends Activity {
     private Button button(String label, boolean primary) {
         Button result = new Button(this);
         result.setText(label);
-        result.setTextSize(11);
+        result.setTextSize(12);
         result.setAllCaps(false);
-        result.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        result.setTextColor(primary ? 0xFF171A20 : Color.WHITE);
-        result.setBackground(roundRect(primary ? ACCENT : 0xFF2A3240, 0xFF4B5668, 12));
-        result.setPadding(dp(8), 0, dp(8), 0);
+        result.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
+        result.setTextColor(primary ? 0xFF10221D : 0xFFE8F0ED);
+        result.setBackground(roundRect(primary ? MINT : 0xFF20323A,
+                primary ? 0xFF5CA78D : 0xFF344B50, 14));
+        result.setPadding(dp(10), 0, dp(10), 0);
+        result.setMinHeight(dp(44));
         result.setElevation(dp(1));
-        result.setOnTouchListener((view, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN && sfxEnabled) {
-                String mode = view == mapsTab ? "navigation" : (view == gpxTab ? "gpx" : activeMode);
-                    }
-            return false;
-        });
         return result;
     }
 
     private LinearLayout card() {
         LinearLayout result = new LinearLayout(this);
         result.setOrientation(LinearLayout.VERTICAL);
-        result.setPadding(dp(14), dp(14), dp(14), dp(14));
-        result.setBackground(roundRect(CARD, 0xFF3A4658, 17));
-        result.setElevation(dp(2));
+        result.setPadding(dp(16), dp(16), dp(16), dp(16));
+        result.setBackground(roundRect(CARD, 0xFF30464B, 19));
+        result.setElevation(dp(1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -1870,7 +1919,7 @@ public class MainActivity extends Activity {
             drawMochi(canvas, cx, cy, 1.22f, SystemClock.uptimeMillis() / 135.0f);
             drawSparkle(canvas, dp(13), dp(22), dp(5), ACCENT);
             drawSparkle(canvas, getWidth() - dp(15), dp(30), dp(4), CORAL);
-            if (isShown()) postInvalidateDelayed(40);
+            if (isShown()) postInvalidateDelayed(90);
         }
     }
 
@@ -1888,7 +1937,7 @@ public class MainActivity extends Activity {
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             long elapsed = SystemClock.uptimeMillis() - startedAt;
-            float progress = Math.min(1f, elapsed / 3500f);
+            float progress = Math.min(1f, elapsed / 2600f);
             float width = getWidth();
             float height = getHeight();
             Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1904,7 +1953,7 @@ public class MainActivity extends Activity {
             floor.setStrokeWidth(dp(1));
             canvas.drawLine(dp(24), height * 0.68f, width - dp(24), height * 0.68f, floor);
 
-            float walk = Math.min(1f, elapsed / 2200f);
+            float walk = Math.min(1f, elapsed / 1800f);
             float x = -dp(85) + (width * 0.5f + dp(85)) * walk;
             float bounce = (float) Math.sin(elapsed / 95.0f) * dp(5);
             drawMochi(canvas, x, height * 0.53f + bounce, 2.05f, elapsed / 110.0f);
@@ -1930,14 +1979,14 @@ public class MainActivity extends Activity {
             drawSparkle(canvas, width * 0.78f, height * 0.45f, dp(6), CORAL);
             drawSparkle(canvas, width * 0.68f, height * 0.25f, dp(4), MINT);
 
-            float fade = Math.max(0f, Math.min(1f, (elapsed - 2950f) / 550f));
+            float fade = Math.max(0f, Math.min(1f, (elapsed - 2200f) / 400f));
             if (fade > 0f) {
                 Paint veil = new Paint(Paint.ANTI_ALIAS_FLAG);
                 veil.setColor(Color.BLACK);
                 veil.setAlpha((int) (255 * fade));
                 canvas.drawRect(0, 0, width, height, veil);
             }
-            if (elapsed < 3500L && isShown()) postInvalidateDelayed(16);
+            if (elapsed < 2600L && isShown()) postInvalidateDelayed(24);
         }
     }
 
@@ -2048,52 +2097,37 @@ public class MainActivity extends Activity {
 
     private class AvatarView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Bitmap bitmap;
 
         AvatarView(Context context) {
             super(context);
-            Bitmap loaded = null;
-            try {
-                String encoded = readAsset("mochi_portrait.b64").replaceAll("\\s+", "");
-                byte[] bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
-                loaded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-            } catch (Exception ignored) { }
-            bitmap = loaded;
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float side = Math.min(getWidth(), getHeight());
-            float radius = side / 2f - dp(2);
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
-            paint.setShader(null);
-            paint.setColor(0xFFF0D9B5);
+            float radius = side / 2f - dp(2);
+            paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
+                    new int[]{0xFF385B5B, 0xFF1C343D}, null, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, radius, paint);
-            if (bitmap != null) {
-                int save = canvas.save();
-                Path clip = new Path();
-                clip.addCircle(cx, cy, radius - dp(3), Path.Direction.CW);
-                canvas.clipPath(clip);
-                RectF dst = new RectF(cx - radius + dp(3), cy - radius + dp(3),
-                        cx + radius - dp(3), cy + radius - dp(3));
-                paint.setColor(Color.WHITE);
-                canvas.drawBitmap(bitmap, null, dst, paint);
-                canvas.restoreToCount(save);
-            } else {
-                paint.setColor(0xFF171A20);
-                paint.setTextAlign(Paint.Align.CENTER);
-                paint.setTypeface(Typeface.DEFAULT_BOLD);
-                paint.setTextSize(dp(22));
-                canvas.drawText("M", cx, cy + dp(8), paint);
-            }
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(ACCENT);
+            canvas.drawCircle(cx, cy, radius - dp(1), paint);
+            paint.setStyle(Paint.Style.FILL);
+            drawMochi(canvas, cx, cy + dp(2), 0.52f, SystemClock.uptimeMillis() / 240.0f);
+            if (isShown()) postInvalidateDelayed(110);
         }
     }
 
     @Override
     protected void onDestroy() {
         bindProcessToNetwork(null);
+        audio.shutdownNow();
         if (oledWebView != null) {
             oledWebView.stopLoading();
             oledWebView.destroy();
@@ -2102,14 +2136,6 @@ public class MainActivity extends Activity {
         gpxTracking = false;
         stopGpxLocationUpdates();
         io.shutdownNow();
-        sfxHandler.removeCallbacksAndMessages(null);
-        if (sfxTone != null) {
-            try {
-                sfxTone.stopTone();
-                sfxTone.release();
-            } catch (RuntimeException ignored) { }
-            sfxTone = null;
-        }
         super.onDestroy();
     }
 }
