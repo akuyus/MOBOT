@@ -86,7 +86,7 @@ check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int
 
 check("three primary app tabs", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"')))
 check("animated welcome intro runs at app launch without startup beeps", "showIntro();" in main and "class IntroOverlay" in main and "speakIntro" not in main)
-check("Mochi walking animation and animated hero mascot", "drawMochi(" in main and "class MochiMascotView" in main and "Halo, aku Mochi!" in main)
+check("Mochi walking animation and animated hero mascot", "drawMochi(" in main and "class MochiMascotView" in main and "Halo, aku " in main and "getPetName()" in main)
 check("tab changes and generic clicks are silent", "playThemeSfx(" not in main and "SFX_TAP" not in main and "playThemeSfx(mode)" not in main)
 check("first launch asks for a locally stored pet name", "promptPetNameIfNeeded(false)" in main and '"pet_name"' in main and "GANTI NAMA PET" in main)
 check("expression gallery exposes the firmware expression catalogue", all(x in main for x in ("celingak","mikir","penasaran","fokus","sinis","melamun","bola","kedipcepat","putarmata","senang","kaget","cinta","bintang","ketawa","malu","gugup","marah","sedih","pusing","mati","glitch","bersin","menguap","ngumpet","loading","scan","kedipsebelah")))
