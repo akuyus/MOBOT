@@ -369,9 +369,9 @@ public class MainActivity extends Activity {
     private void showGpxMode() {
         LinearLayout routeCard = card();
         routeCard.addView(sectionTitle("MAPS VIA GPX"));
-        routeCard.addView(text("Impor file .gpx dari penyimpanan HP. Mochi mengikuti jejak GPS ponsel dan mengirim arah serta jarak ke titik berikutnya ke OLED.", 12, MUTED, false));
+        routeCard.addView(text("Upload / impor file .gpx dari HP (Download, File, WhatsApp, atau Drive). Setelah dipilih, rute akan diperiksa dan pratinjaunya tampil di bawah.", 12, MUTED, false));
 
-        Button choose = button("PILIH FILE GPX", true);
+        Button choose = button("UPLOAD / IMPOR FILE GPX", true);
         routeCard.addView(choose, matchHeight(dp(46)));
         choose.setOnClickListener(v -> openGpxPicker());
 
@@ -409,6 +409,7 @@ public class MainActivity extends Activity {
     private void openGpxPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_TITLE, "Pilih file rute GPX");
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/gpx+xml", "application/xml", "text/xml", "application/octet-stream"
@@ -466,7 +467,7 @@ public class MainActivity extends Activity {
             gpxUserLon = Double.NaN;
             if (gpxPreview != null) gpxPreview.setRoute(gpxPoints);
             if (gpxInfo != null) gpxInfo.setText(describeGpxRoute());
-            setStatus("GPX berhasil dimuat: " + gpxName);
+            setStatus("Upload GPX berhasil: " + gpxName + " • " + gpxPoints.size() + " titik");
         } catch (Exception e) {
             toast("GPX gagal dibaca: " + e.getMessage());
         }
