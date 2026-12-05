@@ -365,6 +365,298 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private void showGpxMode() {
+        LinearLayout routeCard = card();
+        routeCard.addView(sectionTitle("MAPS VIA GPX"));
+        routeCard.addView(text("Impor file .gpx dari penyimpanan HP. Mochi mengikuti jejak GPS ponsel dan mengirim arah serta jarak ke titik berikutnya ke OLED.", 12, MUTED, false));
+
+        Button choose = button("PILIH FILE GPX", true);
+        routeCard.addView(choose, matchHeight(dp(46)));
+        choose.setOnClickListener(v -> openGpxPicker());
+
+        gpxInfo = text(gpxPoints.isEmpty()
+                ? "Belum ada rute. Pilih file GPX terlebih dahulu."
+                : describeGpxRoute(), 12, MUTED, false);
+        gpxInfo.setPadding(0, dp(10), 0, dp(10));
+        routeCard.addView(gpxInfo);
+
+        gpxPreview = new GpxPreviewView(this);
+        gpxPreview.setRoute(gpxPoints);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+        routeCard.addView(gpxPreview, previewLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button start = button("MULAI IKUTI GPX", true);
+        Button stop = button("HENTIKAN", false);
+        actions.addView(start, new LinearLayout.LayoutParams(0, dp(46), 1));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        stopLp.leftMargin = dp(7);
+        actions.addView(stop, stopLp);
+        routeCard.addView(actions);
+        start.setOnClickListener(v -> startGpxTracking());
+        stop.setOnClickListener(v -> stopGpxTracking());
+
+        LinearLayout explain = card();
+        explain.addView(sectionTitle("CARA KERJA GPX"));
+        explain.addView(text("Rute dibaca langsung dari file GPX. Pratinjau garis rute bekerja offline tanpa peta jalan. GPS HP menentukan arah dan jarak ke titik rute berikutnya, lalu mengirim ringkasan ke OLED. Tetap buka aplikasi saat mengikuti rute.", 12, MUTED, false));
+        modeContainer.addView(routeCard);
+        modeContainer.addView(explain);
+    }
+
+    private void openGpxPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/gpx+xml", "application/xml", "text/xml", "application/octet-stream"
+        });
+        startActivityForResult(intent, REQ_GPX_FILE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            Uri uri = data.getData();
+            ArrayList<GpxPoint> track = new ArrayList<>();
+            ArrayList<GpxPoint> route = new ArrayList<>();
+            ArrayList<GpxPoint> waypoints = new ArrayList<>();
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                if (stream == null) throw new IOException("File GPX tidak dapat dibaca.");
+                XmlPullParser parser = Xml.newPullParser();
+                parser.setInput(stream, "UTF-8");
+                int event = parser.getEventType();
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG) {
+                        String tag = parser.getName();
+                        if ("trkpt".equals(tag) || "rtept".equals(tag) || "wpt".equals(tag)) {
+                            String lat = parser.getAttributeValue(null, "lat");
+                            String lon = parser.getAttributeValue(null, "lon");
+                            if (lat != null && lon != null) {
+                                try {
+                                    GpxPoint point = new GpxPoint(Double.parseDouble(lat), Double.parseDouble(lon));
+                                    if (point.isValid()) {
+                                        if ("trkpt".equals(tag)) track.add(point);
+                                        else if ("rtept".equals(tag)) route.add(point);
+                                        else waypoints.add(point);
+                                    }
+                                } catch (NumberFormatException ignored) { }
+                            }
+                        }
+                    }
+                    event = parser.next();
+                }
+            }
+            ArrayList<GpxPoint> selected = !track.isEmpty() ? track : (!route.isEmpty() ? route : waypoints);
+            if (selected.size() < 2) throw new IOException("File GPX tidak memiliki minimal dua titik rute.");
+            gpxPoints.clear();
+            int step = Math.max(1, (int) Math.ceil(selected.size() / 4000.0));
+            for (int i = 0; i < selected.size(); i += step) gpxPoints.add(selected.get(i));
+            GpxPoint last = selected.get(selected.size() - 1);
+            GpxPoint keptLast = gpxPoints.get(gpxPoints.size() - 1);
+            if (last.lat != keptLast.lat || last.lon != keptLast.lon) gpxPoints.add(last);
+            gpxName = queryDisplayName(uri);
+            gpxTotalMeters = calculateRouteLength(gpxPoints);
+            gpxNearestIndex = 0;
+            gpxUserLat = Double.NaN;
+            gpxUserLon = Double.NaN;
+            if (gpxPreview != null) gpxPreview.setRoute(gpxPoints);
+            if (gpxInfo != null) gpxInfo.setText(describeGpxRoute());
+            setStatus("GPX berhasil dimuat: " + gpxName);
+        } catch (Exception e) {
+            toast("GPX gagal dibaca: " + e.getMessage());
+        }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (android.database.Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (column >= 0) return cursor.getString(column);
+            }
+        } catch (Exception ignored) { }
+        return "Rute GPX";
+    }
+
+    private String describeGpxRoute() {
+        return gpxName + "\n" + gpxPoints.size() + " titik • " +
+                String.format(Locale.getDefault(), "%.2f km", gpxTotalMeters / 1000.0);
+    }
+
+    private double calculateRouteLength(ArrayList<GpxPoint> points) {
+        double sum = 0;
+        float[] result = new float[1];
+        for (int i = 1; i < points.size(); i++) {
+            Location.distanceBetween(points.get(i - 1).lat, points.get(i - 1).lon,
+                    points.get(i).lat, points.get(i).lon, result);
+            sum += result[0];
+        }
+        return sum;
+    }
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void startGpxTracking() {
+        if (gpxPoints.size() < 2) {
+            toast("Pilih file GPX terlebih dahulu");
+            return;
+        }
+        if (!hasLocationPermission()) {
+            requestPermissions(new String[]{
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_GPX_LOCATION);
+            return;
+        }
+        gpxTracking = true;
+        gpxNearestIndex = Math.max(0, Math.min(gpxNearestIndex, gpxPoints.size() - 2));
+        beginGpxLocationUpdates();
+    }
+
+    private void beginGpxLocationUpdates() {
+        if (!gpxTracking || !hasLocationPermission()) return;
+        try {
+            locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+            if (locationManager == null) throw new IOException("Layanan lokasi tidak tersedia.");
+            if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                setStatus("Aktifkan GPS/lokasi HP untuk mengikuti GPX.");
+                startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                return;
+            }
+            if (gpxLocationListener == null) {
+                gpxLocationListener = new LocationListener() {
+                    @Override public void onLocationChanged(Location location) { updateGpxLocation(location); }
+                    @Override public void onProviderEnabled(String provider) { setStatus("GPS aktif."); }
+                    @Override public void onProviderDisabled(String provider) { setStatus("GPS dimatikan."); }
+                    @Override public void onStatusChanged(String provider, int status, android.os.Bundle extras) { }
+                };
+            }
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, gpxLocationListener);
+            gpxLocationUpdatesRegistered = true;
+            gpxLastSentMillis = 0;
+            setStatus("Mengikuti rute GPX melalui GPS HP…");
+        } catch (SecurityException e) {
+            gpxTracking = false;
+            setStatus("Izin lokasi belum diberikan.");
+        } catch (Exception e) {
+            gpxTracking = false;
+            setStatus("GPS GPX tidak dapat dimulai: " + e.getMessage());
+        }
+    }
+
+    private void stopGpxLocationUpdates() {
+        if (locationManager != null && gpxLocationListener != null && gpxLocationUpdatesRegistered) {
+            try { locationManager.removeUpdates(gpxLocationListener); } catch (SecurityException ignored) { }
+        }
+        gpxLocationUpdatesRegistered = false;
+    }
+
+    private void stopGpxTracking() {
+        gpxTracking = false;
+        stopGpxLocationUpdates();
+        robotPost("/api/gpx", "state=stopped");
+        if (gpxInfo != null && !gpxPoints.isEmpty()) gpxInfo.setText(describeGpxRoute() + "\nPelacakan dihentikan.");
+        setStatus("Pelacakan GPX dihentikan.");
+    }
+
+    private void updateGpxLocation(Location location) {
+        if (!gpxTracking || gpxPoints.size() < 2) return;
+        int nearest = 0;
+        float nearestDistance = Float.MAX_VALUE;
+        float[] measurement = new float[1];
+        for (int i = 0; i < gpxPoints.size(); i++) {
+            GpxPoint p = gpxPoints.get(i);
+            Location.distanceBetween(location.getLatitude(), location.getLongitude(), p.lat, p.lon, measurement);
+            if (measurement[0] < nearestDistance) {
+                nearestDistance = measurement[0];
+                nearest = i;
+            }
+        }
+        gpxNearestIndex = nearest;
+        gpxUserLat = location.getLatitude();
+        gpxUserLon = location.getLongitude();
+        if (gpxPreview != null) gpxPreview.setUserLocation(gpxUserLat, gpxUserLon);
+
+        if (nearest >= gpxPoints.size() - 2 && nearestDistance <= 20f) {
+            gpxTracking = false;
+            stopGpxLocationUpdates();
+            robotPost("/api/gpx", "state=completed");
+            if (gpxInfo != null) gpxInfo.setText(describeGpxRoute() + "\nRute selesai 🎉");
+            setStatus("Rute GPX selesai.");
+            return;
+        }
+
+        int target = nearest;
+        double along = 0;
+        float[] segment = new float[1];
+        while (target < gpxPoints.size() - 1 && along < 45) {
+            GpxPoint a = gpxPoints.get(target), b = gpxPoints.get(target + 1);
+            Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, segment);
+            along += segment[0];
+            target++;
+        }
+        GpxPoint next = gpxPoints.get(target);
+        float[] bearingAndDistance = new float[2];
+        Location.distanceBetween(location.getLatitude(), location.getLongitude(),
+                next.lat, next.lon, bearingAndDistance);
+        int distance = Math.max(0, Math.round(bearingAndDistance[0]));
+        String direction = compassDirection(bearingAndDistance[1]);
+        long now = System.currentTimeMillis();
+
+        if (gpxInfo != null) {
+            gpxInfo.setText(describeGpxRoute() + "\nGPS aktif • titik " + (nearest + 1) + "/" +
+                    gpxPoints.size() + " • " + distance + " m ke arah " + direction);
+        }
+        if (now - gpxLastSentMillis >= 2500) {
+            gpxLastSentMillis = now;
+            robotPost("/api/gpx", "state=active&distance=" + distance
+                    + "&direction=" + direction + "&point=" + (nearest + 1)
+                    + "&total=" + gpxPoints.size());
+        }
+    }
+
+    private String compassDirection(float bearing) {
+        String[] labels = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        int index = ((int) Math.round(((bearing + 360f) % 360f) / 45f)) % 8;
+        return labels[index];
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_GPX_LOCATION) {
+            if (hasLocationPermission()) {
+                gpxTracking = true;
+                beginGpxLocationUpdates();
+            } else {
+                gpxTracking = false;
+                setStatus("Izin lokasi ditolak; GPX belum bisa dilacak.");
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
+    }
+
+    @Override
+    protected void onPause() {
+        stopGpxLocationUpdates();
+        super.onPause();
+    }
+
     private void showGuide() {
         showingGuide = true;
         if (oledWebView != null) {
@@ -764,6 +1056,86 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+
+    private static final class GpxPoint {
+        final double lat;
+        final double lon;
+        GpxPoint(double lat, double lon) { this.lat = lat; this.lon = lon; }
+        boolean isValid() {
+            return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+                    && !Double.isNaN(lat) && !Double.isNaN(lon);
+        }
+    }
+
+    private final class GpxPreviewView extends View {
+        private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint routePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private ArrayList<GpxPoint> route = new ArrayList<>();
+        private double userLat = Double.NaN, userLon = Double.NaN;
+
+        GpxPreviewView(Context context) {
+            super(context);
+            backgroundPaint.setColor(0xFF111722);
+            routePaint.setColor(ACCENT);
+            routePaint.setStyle(Paint.Style.STROKE);
+            routePaint.setStrokeWidth(dp(3));
+            routePaint.setStrokeCap(Paint.Cap.ROUND);
+            routePaint.setStrokeJoin(Paint.Join.ROUND);
+            pointPaint.setColor(0xFF63D7B0);
+            pointPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setRoute(ArrayList<GpxPoint> points) { route = new ArrayList<>(points); invalidate(); }
+        void setUserLocation(double lat, double lon) { userLat = lat; userLon = lon; invalidate(); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            RectF bounds = new RectF(0, 0, getWidth(), getHeight());
+            canvas.drawRoundRect(bounds, dp(12), dp(12), backgroundPaint);
+            if (route.size() < 2) {
+                Paint hint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                hint.setColor(MUTED);
+                hint.setTextSize(dp(13));
+                canvas.drawText("Pratinjau jejak GPX muncul di sini", dp(14), getHeight() / 2f, hint);
+                return;
+            }
+            double minLat=90, maxLat=-90, minLon=180, maxLon=-180;
+            for (GpxPoint p : route) {
+                minLat=Math.min(minLat,p.lat); maxLat=Math.max(maxLat,p.lat);
+                minLon=Math.min(minLon,p.lon); maxLon=Math.max(maxLon,p.lon);
+            }
+            double spanLat=Math.max(0.00001, maxLat-minLat), spanLon=Math.max(0.00001, maxLon-minLon);
+            float pad=dp(18), availableW=Math.max(1,getWidth()-2*pad), availableH=Math.max(1,getHeight()-2*pad);
+            double scale=Math.min(availableW/spanLon, availableH/spanLat);
+            float drawnW=(float)(spanLon*scale), drawnH=(float)(spanLat*scale);
+            float left=(getWidth()-drawnW)/2f, top=(getHeight()-drawnH)/2f;
+            Path path=new Path();
+            for(int i=0;i<route.size();i++){
+                GpxPoint p=route.get(i);
+                float x=left+(float)((p.lon-minLon)*scale);
+                float y=top+drawnH-(float)((p.lat-minLat)*scale);
+                if(i==0)path.moveTo(x,y); else path.lineTo(x,y);
+            }
+            canvas.drawPath(path,routePaint);
+            GpxPoint first=route.get(0), last=route.get(route.size()-1);
+            canvas.drawCircle(left+(float)((first.lon-minLon)*scale),
+                    top+drawnH-(float)((first.lat-minLat)*scale),dp(5),pointPaint);
+            pointPaint.setColor(0xFFFFA76A);
+            canvas.drawCircle(left+(float)((last.lon-minLon)*scale),
+                    top+drawnH-(float)((last.lat-minLat)*scale),dp(5),pointPaint);
+            if(!Double.isNaN(userLat) && !Double.isNaN(userLon)){
+                pointPaint.setColor(0xFF63D7B0);
+                float ux=left+(float)((userLon-minLon)*scale);
+                float uy=top+drawnH-(float)((userLat-minLat)*scale);
+                ux=Math.max(0,Math.min(getWidth(),ux));
+                uy=Math.max(0,Math.min(getHeight(),uy));
+                canvas.drawCircle(ux,uy,dp(6),pointPaint);
+                canvas.drawCircle(ux,uy,dp(10),routePaint);
+            }
+        }
+    }
+
     private class AvatarView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Bitmap bitmap;
@@ -817,6 +1189,8 @@ public class MainActivity extends Activity {
             oledWebView.destroy();
             oledWebView = null;
         }
+        gpxTracking = false;
+        stopGpxLocationUpdates();
         io.shutdownNow();
         super.onDestroy();
     }
