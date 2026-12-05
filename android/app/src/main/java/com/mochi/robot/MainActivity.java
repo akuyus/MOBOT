@@ -67,6 +67,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Date;
+import java.text.SimpleDateFormat;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
@@ -109,6 +111,13 @@ public class MainActivity extends Activity {
     private TextView statusText;
     private TextView robotText;
     private TextView networkHint;
+    private TextView deviceSummary;
+    private LinearLayout favoriteButtonsContainer;
+    private LinearLayout recentButtonsContainer;
+    private TextView journalSummary;
+    private TextView restTimerSummary;
+    private Runnable restTimerTick;
+    private long restTimerEnd = 0L;
     private LinearLayout modeContainer;
     private Button expressionTab;
     private Button mapsTab;
@@ -289,8 +298,8 @@ public class MainActivity extends Activity {
         LinearLayout heading = new LinearLayout(this);
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(dp(12), 0, 0, 0);
-        heading.addView(text("MOCHI ROBOT", 23, Color.WHITE, true));
-        heading.addView(text("MOBOT  •  ESP32-C3  •  OLED 128×64", 10, MUTED, false));
+        heading.addView(text("MOCHI BUDDY", 23, Color.WHITE, true));
+        heading.addView(text("ROBOT COMPANION  •  ESP32-C3  •  OLED", 9, MUTED, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         soundButton = button("♫", false);
         soundButton.setTextSize(19);
@@ -313,11 +322,11 @@ public class MainActivity extends Activity {
         hero.setBackground(heroBackground);
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
-        heroCopy.addView(text("TEMAN KECILMU SIAP", 10, ACCENT, true));
+        heroCopy.addView(text("PENDAMPING ROBOT PRIBADIMU", 9, ACCENT, true));
         TextView heroTitle = text("Halo, aku Mochi!", 19, Color.WHITE, true);
         heroTitle.setPadding(0, dp(5), 0, dp(4));
         heroCopy.addView(heroTitle);
-        heroCopy.addView(text("Rawat mood • Jelajah rute • Terhubung ke robot", 10, 0xFFD2D9E4, false));
+        heroCopy.addView(text("Ekspresi • Perawatan • Navigasi • Petualangan", 10, 0xFFD2D9E4, false));
         hero.addView(heroCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         hero.addView(new MochiMascotView(this), new LinearLayout.LayoutParams(dp(112), dp(108)));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
@@ -364,7 +373,20 @@ public class MainActivity extends Activity {
         networkHint = text("Sambungkan HP ke Wi-Fi Mochi-XXXX. Tulisan “Tanpa internet” pada Wi-Fi adalah normal.", 11, MUTED, false);
         networkHint.setPadding(0, dp(4), 0, 0);
         connection.addView(networkHint);
+        deviceSummary = text("Dashboard robot akan tampil setelah koneksi berhasil.", 11, 0xFFD6E2EE, false);
+        deviceSummary.setPadding(0, dp(9), 0, 0);
+        connection.addView(deviceSummary);
         page.addView(connection);
+
+        LinearLayout profileCard = card();
+        profileCard.addView(sectionTitle("MOCHI BUDDY  •  PROFIL APLIKASI"));
+        profileCard.addView(text("Pendamping personal untuk robot Mochi berbasis ESP32-C3 dan satu layar OLED SSD1306 128×64. Atur ekspresi dan kebiasaan, rawat mood virtual, kendalikan robot lewat Wi-Fi lokal, dan jelajahi rute GPX.", 12, MUTED, false));
+        Button about = button("PROFIL, FITUR & PERANGKAT", false);
+        LinearLayout.LayoutParams aboutLp = matchHeight(dp(42));
+        aboutLp.topMargin = dp(10);
+        profileCard.addView(about, aboutLp);
+        about.setOnClickListener(v -> showAppProfile());
+        page.addView(profileCard);
 
         modeContainer = new LinearLayout(this);
         modeContainer.setOrientation(LinearLayout.VERTICAL);
@@ -471,10 +493,22 @@ public class MainActivity extends Activity {
         happy.setOnClickListener(v -> {
             playSfx(SFX_HAPPY);
             robotPost("/api/main", "k=senang");
+            recordRecentExpression("senang");
+            recordCompanionActivity("Mochi dibuat senang");
         });
-        surprise.setOnClickListener(v -> robotPost("/api/main", "k=kaget"));
-        sleep.setOnClickListener(v -> robotPost("/api/aksi", "a=tidur"));
-        wake.setOnClickListener(v -> robotPost("/api/aksi", "a=bangun"));
+        surprise.setOnClickListener(v -> {
+            robotPost("/api/main", "k=kaget");
+            recordRecentExpression("kaget");
+            recordCompanionActivity("Mochi dibuat kaget");
+        });
+        sleep.setOnClickListener(v -> {
+            robotPost("/api/aksi", "a=tidur");
+            recordCompanionActivity("Mochi mulai tidur");
+        });
+        wake.setOnClickListener(v -> {
+            robotPost("/api/aksi", "a=bangun");
+            recordCompanionActivity("Mochi dibangunkan");
+        });
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -576,6 +610,7 @@ public class MainActivity extends Activity {
                         "Petak umpet", "Loading", "Memindai", "Kedip sebelah"},
                 new String[]{"pusing", "mati", "glitch", "bersin", "menguap",
                         "ngumpet", "loading", "scan", "kedipsebelah"});
+        addCompanionTools();
 
         LinearLayout sleepCard = card();
         sleepCard.addView(sectionTitle("MODE ISTIRAHAT"));
@@ -612,16 +647,22 @@ public class MainActivity extends Activity {
             for (int i = start; i < end; i++) {
                 final String label = labels[i];
                 final String code = codes[i];
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.HORIZONTAL);
                 Button expression = button(label, false);
                 expression.setTextSize(10);
                 expression.setMinHeight(dp(43));
+                cell.addView(expression, new LinearLayout.LayoutParams(0, dp(45), 1));
+                Button star = button(isFavoriteExpression(code) ? "★" : "☆", false);
+                star.setTextSize(15);
+                LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(42), dp(45));
+                starLp.leftMargin = dp(4);
+                cell.addView(star, starLp);
                 LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(45), 1);
                 if (i > start) item.leftMargin = dp(6);
-                row.addView(expression, item);
-                expression.setOnClickListener(v -> {
-                    robotPost("/api/main", "k=" + Uri.encode(code));
-                    setStatus("Mochi menampilkan ekspresi: " + label + ".");
-                });
+                row.addView(cell, item);
+                expression.setOnClickListener(v -> playSavedExpression(code));
+                star.setOnClickListener(v -> toggleFavoriteExpression(code));
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -629,6 +670,229 @@ public class MainActivity extends Activity {
             group.addView(row, rowLp);
         }
         modeContainer.addView(group);
+    }
+
+
+    private ArrayList<String> readCodeList(String key) {
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(key, "");
+        ArrayList<String> values = new ArrayList<>();
+        if (saved == null || saved.trim().isEmpty()) return values;
+        for (String item : saved.split(",")) {
+            String code = item.trim();
+            if (!code.isEmpty() && !values.contains(code)) values.add(code);
+        }
+        return values;
+    }
+
+    private void saveCodeList(String key, ArrayList<String> values) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(key, TextUtils.join(",", values)).apply();
+    }
+
+    private String expressionLabel(String code) {
+        String[] codes = {"celingak","mikir","penasaran","fokus","sinis","melamun","bola",
+                "kedipcepat","putarmata","senang","kaget","cinta","bintang","ketawa","malu",
+                "gugup","marah","sedih","pusing","mati","glitch","bersin","menguap","ngumpet",
+                "loading","scan","kedipsebelah"};
+        String[] labels = {"Celingak","Berpikir","Penasaran","Fokus","Sinis","Melamun","Ikuti bola",
+                "Kedip cepat","Putar mata","Senang","Kaget","Mata hati","Bintang","Ketawa","Malu",
+                "Gugup","Marah","Sedih","Pusing","Mata X","Glitch","Bersin","Menguap","Petak umpet",
+                "Loading","Memindai","Kedip sebelah"};
+        for (int i = 0; i < codes.length; i++) if (codes[i].equals(code)) return labels[i];
+        return code;
+    }
+
+    private boolean isFavoriteExpression(String code) {
+        return readCodeList("favorite_expressions").contains(code);
+    }
+
+    private void toggleFavoriteExpression(String code) {
+        ArrayList<String> values = readCodeList("favorite_expressions");
+        if (values.contains(code)) {
+            values.remove(code);
+            recordCompanionActivity("Favorit dihapus • " + expressionLabel(code));
+        } else {
+            values.add(0, code);
+            recordCompanionActivity("Favorit ditambahkan • " + expressionLabel(code));
+        }
+        saveCodeList("favorite_expressions", values);
+        refreshExpressionShortcuts();
+    }
+
+    private void playSavedExpression(String code) {
+        robotPost("/api/main", "k=" + Uri.encode(code));
+        recordRecentExpression(code);
+        recordCompanionActivity("Ekspresi • " + expressionLabel(code));
+        setStatus("Mochi menampilkan " + expressionLabel(code) + ".");
+    }
+
+    private void recordRecentExpression(String code) {
+        ArrayList<String> values = readCodeList("recent_expressions");
+        values.remove(code);
+        values.add(0, code);
+        while (values.size() > 6) values.remove(values.size() - 1);
+        saveCodeList("recent_expressions", values);
+        refreshExpressionShortcuts();
+    }
+
+    private void recordCompanionActivity(String message) {
+        String stamp = new SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(new Date());
+        ArrayList<String> entries = new ArrayList<>();
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString("companion_journal", "");
+        if (saved != null && !saved.trim().isEmpty()) {
+            for (String line : saved.split("\\n")) if (!line.trim().isEmpty()) entries.add(line);
+        }
+        entries.add(0, stamp + "  •  " + message);
+        while (entries.size() > 12) entries.remove(entries.size() - 1);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("companion_journal", TextUtils.join("\\n", entries)).apply();
+        refreshJournalSummary();
+    }
+
+    private void refreshJournalSummary() {
+        if (journalSummary == null) return;
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString("companion_journal", "");
+        if (saved == null || saved.trim().isEmpty()) {
+            journalSummary.setText("Belum ada catatan. Aktivitas penting Mochi akan tercatat di HP ini.");
+            return;
+        }
+        String[] entries = saved.split("\\n");
+        StringBuilder display = new StringBuilder();
+        for (int i = 0; i < Math.min(6, entries.length); i++) {
+            if (i > 0) display.append("\\n");
+            display.append("• ").append(entries[i]);
+        }
+        journalSummary.setText(display.toString());
+    }
+
+    private void refreshExpressionShortcuts() {
+        if (favoriteButtonsContainer != null) {
+            favoriteButtonsContainer.removeAllViews();
+            ArrayList<String> favorites = readCodeList("favorite_expressions");
+            if (favorites.isEmpty()) {
+                favoriteButtonsContainer.addView(text("Belum ada favorit. Tekan ☆ di samping ekspresi untuk menyimpannya.", 11, MUTED, false));
+            } else {
+                for (String code : favorites) {
+                    Button item = button("★  " + expressionLabel(code), false);
+                    favoriteButtonsContainer.addView(item, matchHeight(dp(40)));
+                    item.setOnClickListener(v -> playSavedExpression(code));
+                }
+            }
+        }
+        if (recentButtonsContainer != null) {
+            recentButtonsContainer.removeAllViews();
+            ArrayList<String> recent = readCodeList("recent_expressions");
+            if (recent.isEmpty()) {
+                recentButtonsContainer.addView(text("Ekspresi yang baru dimainkan akan muncul di sini.", 11, MUTED, false));
+            } else {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                int count = Math.min(3, recent.size());
+                for (int i = 0; i < count; i++) {
+                    String code = recent.get(i);
+                    Button item = button(expressionLabel(code), false);
+                    LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0, dp(40), 1);
+                    if (i > 0) itemLp.leftMargin = dp(5);
+                    row.addView(item, itemLp);
+                    item.setOnClickListener(v -> playSavedExpression(code));
+                }
+                recentButtonsContainer.addView(row);
+            }
+        }
+        refreshJournalSummary();
+    }
+
+    private void startRestTimer(int minutes) {
+        if (restTimerTick != null) sfxHandler.removeCallbacks(restTimerTick);
+        restTimerEnd = SystemClock.elapsedRealtime() + minutes * 60_000L;
+        recordCompanionActivity("Timer istirahat " + minutes + " menit dimulai");
+        restTimerTick = new Runnable() {
+            @Override public void run() {
+                long remaining = restTimerEnd - SystemClock.elapsedRealtime();
+                if (remaining <= 0L) {
+                    restTimerEnd = 0L;
+                    restTimerSummary.setText("Waktu istirahat selesai. Ajak Mochi bermain lagi!");
+                    recordCompanionActivity("Waktu istirahat selesai");
+                    playSfx(SFX_SUCCESS);
+                    toast("Waktu istirahat Mochi selesai!");
+                    return;
+                }
+                long seconds = (remaining + 999L) / 1000L;
+                long mm = seconds / 60L, ss = seconds % 60L;
+                restTimerSummary.setText(String.format(Locale.getDefault(),
+                        "Istirahat tersisa %02d:%02d", mm, ss));
+                sfxHandler.postDelayed(this, 1000L);
+            }
+        };
+        sfxHandler.post(restTimerTick);
+    }
+
+    private void stopRestTimer() {
+        if (restTimerTick != null) sfxHandler.removeCallbacks(restTimerTick);
+        restTimerEnd = 0L;
+        if (restTimerSummary != null) restTimerSummary.setText("Timer tidak aktif.");
+        recordCompanionActivity("Timer istirahat dihentikan");
+    }
+
+    private void addCompanionTools() {
+        LinearLayout favorites = card();
+        favorites.addView(sectionTitle("EKSPRESI FAVORIT"));
+        favoriteButtonsContainer = new LinearLayout(this);
+        favoriteButtonsContainer.setOrientation(LinearLayout.VERTICAL);
+        favorites.addView(favoriteButtonsContainer);
+        modeContainer.addView(favorites);
+
+        LinearLayout recent = card();
+        recent.addView(sectionTitle("BARU SAJA DIMAINKAN"));
+        recentButtonsContainer = new LinearLayout(this);
+        recentButtonsContainer.setOrientation(LinearLayout.VERTICAL);
+        recent.addView(recentButtonsContainer);
+        modeContainer.addView(recent);
+
+        LinearLayout timer = card();
+        timer.addView(sectionTitle("TIMER ISTIRAHAT MOCHI"));
+        timer.addView(text("Pilih jeda singkat agar sesi bermain tidak terlalu lama. Timer sederhana ini berjalan selama aplikasi masih aktif.", 11, MUTED, false));
+        restTimerSummary = text("Timer tidak aktif.", 13, 0xFFE9D7BD, true);
+        restTimerSummary.setPadding(0, dp(9), 0, dp(7));
+        timer.addView(restTimerSummary);
+        LinearLayout timerButtons = new LinearLayout(this);
+        timerButtons.setOrientation(LinearLayout.HORIZONTAL);
+        int[] options = {5, 10, 15};
+        for (int i = 0; i < options.length; i++) {
+            final int minutes = options[i];
+            Button start = button(minutes + " MENIT", false);
+            LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(42), 1);
+            if (i > 0) item.leftMargin = dp(6);
+            timerButtons.addView(start, item);
+            start.setOnClickListener(v -> startRestTimer(minutes));
+        }
+        timer.addView(timerButtons);
+        Button cancel = button("HENTIKAN TIMER", false);
+        LinearLayout.LayoutParams cancelLp = matchHeight(dp(40));
+        cancelLp.topMargin = dp(7);
+        timer.addView(cancel, cancelLp);
+        cancel.setOnClickListener(v -> stopRestTimer());
+        modeContainer.addView(timer);
+
+        LinearLayout journal = card();
+        journal.addView(sectionTitle("JURNAL AKTIVITAS MOCHI"));
+        journalSummary = text("", 11, MUTED, false);
+        journal.addView(journalSummary);
+        Button clear = button("HAPUS JURNAL", false);
+        LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
+        clearLp.topMargin = dp(9);
+        journal.addView(clear, clearLp);
+        clear.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Hapus jurnal?")
+                .setMessage("Catatan aktivitas Mochi yang tersimpan di HP akan dihapus.")
+                .setNegativeButton("BATAL", null)
+                .setPositiveButton("HAPUS", (dialog, which) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("companion_journal").apply();
+                    refreshJournalSummary();
+                    toast("Jurnal dihapus");
+                }).show());
+        modeContainer.addView(journal);
+        refreshExpressionShortcuts();
     }
 
     private void openOledPanel() {
@@ -1138,6 +1402,43 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    private String describeRobotDashboard(JSONObject json) {
+        int phase = json.optInt("fase", -1);
+        String[] phases = {"Terjaga", "Mengantuk", "Tidur", "Layar mati"};
+        String phaseText = phase >= 0 && phase < phases.length ? phases[phase] : "Fase tidak diketahui";
+        String effect = json.optString("efek", "");
+        if (effect.isEmpty()) effect = "Idle";
+        return "STATUS LANGSUNG  •  " + phaseText
+                + "\nEkspresi: " + effect
+                + "  •  Antrean: " + json.optInt("antri", 0)
+                + "\nWi-Fi: " + json.optString("ssid", "Mochi")
+                + "  •  Perangkat terhubung: " + json.optInt("klien", 0)
+                + "\nKebutuhan: lapar " + json.optInt("lapar", 0) + "%"
+                + "  •  haus " + json.optInt("haus", 0) + "%"
+                + "  •  capek " + json.optInt("capek", 0) + "%"
+                + (json.optInt("marah", 0) == 1 ? "\nMood: Mochi sedang marah" : "\nMood: stabil");
+    }
+
+    private void showAppProfile() {
+        String message = "MOCHI BUDDY — ROBOT COMPANION\n\n"
+                + "Pendamping personal untuk merawat dan mengendalikan Mochi. Aplikasi ini bekerja secara lokal dengan ESP32-C3 SuperMini melalui Wi-Fi robot.\n\n"
+                + "FITUR UTAMA\n"
+                + "• Galeri 27 ekspresi OLED, favorit, dan riwayat ekspresi\n"
+                + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas lokal\n"
+                + "• Timer istirahat sederhana di dalam aplikasi\n"
+                + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\n"
+                + "• Google Maps eksternal serta impor GPX dan pelacakan GPS\n\n"
+                + "PERANGKAT\nESP32-C3 SuperMini • OLED SSD1306 128×64 I²C\n"
+                + "SDA GPIO0 • SCL GPIO1 • VCC 3V3\n\n"
+                + "Catatan: data favorit dan jurnal tersimpan di HP. Nilai lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama proses aplikasi masih aktif.";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Tentang Mochi Buddy")
+                .setMessage(message)
+                .setPositiveButton("TUTUP", null)
+                .show();
+    }
+
     private String saveRobotHost() {
         String host = normalizeHost(hostInput == null ? null : hostInput.getText().toString());
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("robot_host", host).apply();
@@ -1181,11 +1482,13 @@ public class MainActivity extends Activity {
                     while ((line = reader.readLine()) != null) response.append(line);
                 }
                 JSONObject json = new JSONObject(response.toString());
-                String message = "Terhubung • v" + json.optString("v", "?")
-                        + " • OLED • Klien: " + json.optInt("klien", 0);
+                String message = "Terhubung • firmware v" + json.optString("v", "?")
+                        + " • " + json.optInt("klien", 0) + " HP";
+                String details = describeRobotDashboard(json);
                 runOnUiThread(() -> {
                     robotText.setText(message);
-                    networkHint.setText("Jalur lokal ke Mochi ditemukan. Panel ekspresi dan GPX siap digunakan.");
+                    if (deviceSummary != null) deviceSummary.setText(details);
+                    networkHint.setText("Wi-Fi lokal aktif. Panel ekspresi, perawatan, dan GPX siap digunakan.");
                     playSfx(SFX_SUCCESS);
                     setStatus("Koneksi ke Mochi berhasil.");
                 });
@@ -1193,6 +1496,7 @@ public class MainActivity extends Activity {
                 String details = describeWifiNetworks();
                 runOnUiThread(() -> {
                     robotText.setText("Koneksi gagal");
+                    if (deviceSummary != null) deviceSummary.setText("Belum ada data langsung dari robot. Periksa hotspot Mochi dan coba lagi.");
                     playSfx(SFX_ERROR);
                     networkHint.setText(connectionHelpText(details));
                     setStatus("Tidak dapat terhubung ke " + host + ". " + e.getMessage()
