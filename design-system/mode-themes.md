@@ -34,4 +34,4 @@ Each mode has its own visual environment. These are **dark-first app themes** wi
 - Deleting local GPX history still uses semantic error/destructive styling, not amber.
 
 ## Light/Dark extension
-The current Android implementation remains dark-first. When Light mode is introduced, keep these four mode identities while moving only neutral surfaces/text to their corresponding light role. Do not apply one global accent to all screens.
+The Android app now supports a saved Light/Dark choice across all four modes. Each mode retains its own accent while the neutral canvas, cards, borders, text fields and status/navigation bars move to the corresponding light or dark roles. The header sun/moon control animates its thumb and glyph between states. Do not apply one global accent to all screens.
