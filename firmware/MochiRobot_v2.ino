@@ -794,7 +794,8 @@ void lyPusing(uint32_t t) {                           // tiga bintang berputar d
   }
 }
 
-void fxMati(uint32_t t) {                             // 2000 ms: mata X lalu hidup lagi  if (t < 1500) {
+void fxMati(uint32_t t) {                             // 2000 ms: mata X lalu hidup lagi
+  if (t < 1500) {
     bentuk = B_X;
     float g = (t < 400) ? (((t / 40) % 2) ? 2.0f : -2.0f) : 0.0f;
     tgt[P_XL] = g; tgt[P_XR] = g; kk[P_XL] = kk[P_XR] = 0.9f;
