@@ -1,6 +1,7 @@
 package com.mochi.robot;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -20,7 +21,6 @@ import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
-import android.speech.tts.TextToSpeech;
 import android.net.ConnectivityManager;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -98,8 +98,7 @@ public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler sfxHandler = new Handler(Looper.getMainLooper());
     private ToneGenerator sfxTone;
-    private TextToSpeech introTts;
-    private boolean introSpeechStarted = false;
+    private TextView petGreeting;
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
     private ScrollView mainScroll;
@@ -153,6 +152,40 @@ public class MainActivity extends Activity {
         buildUi();
         showMode("expression");
         showIntro();
+        rootLayout.postDelayed(() -> promptPetNameIfNeeded(false), 3900L);
+    }
+
+    private String getPetName() {
+        String name = getSharedPreferences(PREFS, MODE_PRIVATE).getString("pet_name", "");
+        return name == null || name.trim().isEmpty() ? "Mochi" : name.trim();
+    }
+
+    private void promptPetNameIfNeeded(boolean allowCancel) {
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString("pet_name", "");
+        if (!allowCancel && saved != null && !saved.trim().isEmpty()) return;
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setHint("Contoh: Mochi, Miko, Boba...");
+        nameInput.setText(allowCancel ? getPetName() : "");
+        nameInput.setSelectAllOnFocus(true);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(allowCancel ? "Ganti nama pet" : "Kenalan dulu dengan pet-mu!")
+                .setMessage("Berikan nama untuk robot companion kamu. Nama ini disimpan di HP ini.")
+                .setView(nameInput)
+                .setPositiveButton("SIMPAN", (d, which) -> {
+                    String value = nameInput.getText().toString().trim();
+                    if (value.isEmpty()) value = "Mochi";
+                    if (value.length() > 20) value = value.substring(0, 20).trim();
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", value).apply();
+                    if (petGreeting != null) petGreeting.setText("Halo, aku " + value + "!");
+                    recordCompanionActivity("Nama pet diatur • " + value);
+                    setStatus("Senang berkenalan dengan " + value + "!");
+                })
+                .create();
+        if (allowCancel) dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "BATAL",
+                (d, which) -> d.dismiss());
+        dialog.setOnShowListener(d -> nameInput.requestFocus());
+        dialog.show();
     }
 
     private void initSoundButton() {
@@ -168,7 +201,6 @@ public class MainActivity extends Activity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("sfx_enabled", sfxEnabled).apply();
         initSoundButton();
         setStatus(sfxEnabled ? "Efek suara Mochi aktif." : "Efek suara Mochi dimatikan.");
-        if (sfxEnabled) playSfx(SFX_SUCCESS);
     }
 
     private void playSfx(int effect) {
@@ -176,90 +208,27 @@ public class MainActivity extends Activity {
         try {
             switch (effect) {
                 case SFX_STARTUP:
-                    sfxTone.startTone(ToneGenerator.TONE_DTMF_2, 120);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 120);
-                    }, 145);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 140);
-                    }, 290);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_9, 190);
-                    }, 455);
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 150);
                     break;
                 case SFX_SUCCESS:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_ACK, 170);
+                case SFX_HAPPY:
+                case SFX_THEME_EXPRESSION:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_ACK, 125);
                     break;
                 case SFX_ERROR:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_NACK, 210);
-                    break;
-                case SFX_HAPPY:
-                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 90);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_2, 90);
-                    }, 100);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 160);
-                    }, 205);
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_NACK, 155);
                     break;
                 case SFX_NAVIGATION:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 190);
-                    break;
-                case SFX_THEME_EXPRESSION:
-                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 70);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 85);
-                    }, 85);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_6, 95);
-                    }, 185);
-                    break;
                 case SFX_THEME_ROAD:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 75);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_1, 110);
-                    }, 95);
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 145);
                     break;
                 case SFX_THEME_NATURE:
-                    sfxTone.startTone(ToneGenerator.TONE_DTMF_3, 105);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_7, 125);
-                    }, 125);
-                    sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_9, 145);
-                    }, 270);
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP, 185);
                     break;
                 default:
-                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 45);
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_BEEP, 90);
                     break;
             }
-        } catch (RuntimeException ignored) { }
-    }
-
-    private void playThemeSfx(String mode) {
-        if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
-        else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
-        else playSfx(SFX_THEME_EXPRESSION);
-    }
-
-    private void speakIntro() {
-        if (introSpeechStarted) return;
-        introSpeechStarted = true;
-        try {
-            introTts = new TextToSpeech(this, result -> {
-                if (result != TextToSpeech.SUCCESS || introTts == null) return;
-                int language = introTts.setLanguage(new Locale("id", "ID"));
-                if (language == TextToSpeech.LANG_MISSING_DATA
-                        || language == TextToSpeech.LANG_NOT_SUPPORTED) return;
-                introTts.setPitch(1.12f);
-                introTts.setSpeechRate(0.94f);
-                sfxHandler.postDelayed(() -> {
-                    if (introTts != null && !isFinishing()) {
-                        introTts.speak("Halo! Aku Mochi. Yuk, kita mulai petualangan!",
-                                TextToSpeech.QUEUE_FLUSH, null, "mochi-welcome");
-                    }
-                }, 520L);
-            });
         } catch (RuntimeException ignored) { }
     }
 
@@ -269,8 +238,6 @@ public class MainActivity extends Activity {
         rootLayout.addView(introOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         introOverlay.bringToFront();
-        playSfx(SFX_STARTUP);
-        speakIntro();
         introOverlay.postDelayed(() -> {
             if (rootLayout != null && introOverlay != null) {
                 rootLayout.removeView(introOverlay);
@@ -323,9 +290,9 @@ public class MainActivity extends Activity {
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.addView(text("PENDAMPING ROBOT PRIBADIMU", 9, ACCENT, true));
-        TextView heroTitle = text("Halo, aku Mochi!", 19, Color.WHITE, true);
-        heroTitle.setPadding(0, dp(5), 0, dp(4));
-        heroCopy.addView(heroTitle);
+        petGreeting = text("Halo, aku " + getPetName() + "!", 19, Color.WHITE, true);
+        petGreeting.setPadding(0, dp(5), 0, dp(4));
+        heroCopy.addView(petGreeting);
         heroCopy.addView(text("Ekspresi • Perawatan • Navigasi • Petualangan", 10, 0xFFD2D9E4, false));
         hero.addView(heroCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         hero.addView(new MochiMascotView(this), new LinearLayout.LayoutParams(dp(112), dp(108)));
@@ -386,6 +353,11 @@ public class MainActivity extends Activity {
         aboutLp.topMargin = dp(10);
         profileCard.addView(about, aboutLp);
         about.setOnClickListener(v -> showAppProfile());
+        Button renamePet = button("GANTI NAMA PET", false);
+        LinearLayout.LayoutParams renameLp = matchHeight(dp(40));
+        renameLp.topMargin = dp(7);
+        profileCard.addView(renamePet, renameLp);
+        renamePet.setOnClickListener(v -> promptPetNameIfNeeded(true));
         page.addView(profileCard);
 
         modeContainer = new LinearLayout(this);
@@ -1757,8 +1729,7 @@ public class MainActivity extends Activity {
         result.setOnTouchListener((view, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN && sfxEnabled) {
                 String mode = view == mapsTab ? "navigation" : (view == gpxTab ? "gpx" : activeMode);
-                playThemeSfx(mode);
-            }
+                    }
             return false;
         });
         return result;
@@ -2138,13 +2109,6 @@ public class MainActivity extends Activity {
                 sfxTone.release();
             } catch (RuntimeException ignored) { }
             sfxTone = null;
-        }
-        if (introTts != null) {
-            try {
-                introTts.stop();
-                introTts.shutdown();
-            } catch (RuntimeException ignored) { }
-            introTts = null;
         }
         super.onDestroy();
     }
