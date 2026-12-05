@@ -1,12 +1,27 @@
-# MOBOT — Mochi Robot v2.3 OLED + GPX
+# Mochi Buddy — Robot Companion (MOBOT) v2.6.0
 
-Aplikasi Android pribadi dan firmware ESP32-C3 untuk Mochi Robot dengan **satu layar OLED SSD1306 128×64**. TFT tidak digunakan.
+**Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
-## Tiga bagian utama
+Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak menggunakan TFT.
 
-- **Ekspresi** — panel ekspresi lengkap, katalog wajah, mood, bar lapar/haus/capek, tombol makan/minum/bermain/istirahat, dan sakelar ON/OFF untuk kebutuhan serta mood otomatis.
-- **Google Maps** — membuka Google Maps eksternal di HP.
-- **Maps via GPX** — mengimpor file GPX, menampilkan pratinjau garis rute, mengikuti koordinat dengan GPS HP, dan mengirim arah kompas serta jarak ke titik berikutnya ke OLED.
+## Fitur aplikasi
+
+- **Galeri ekspresi** — 27 ekspresi bawaan firmware, ekspresi acak, mode mengantuk/tidur, serta pilihan favorit dan riwayat ekspresi terakhir.
+- **Favorit lokal** — tandai ekspresi dengan ikon bintang. Daftar favorit dan ekspresi terakhir disimpan di HP, tidak dikirim ke server.
+- **Jurnal Mochi** — catatan lokal berisi aktivitas ekspresi, favorit, dan timer istirahat terakhir. Maksimal 12 entri ditampilkan/dipertahankan.
+- **Timer istirahat** — pilihan 5, 10, atau 15 menit dengan hitung mundur di dalam aplikasi. Timer ini bukan alarm latar belakang terjadwal; biarkan aplikasi tetap aktif.
+- **Kebutuhan dan mood** — simulasi lapar, haus, capek, kemarahan karena idle, serta tindakan makan/minum/bermain/istirahat.
+- **Dashboard robot** — saat tombol uji koneksi digunakan, aplikasi membaca versi firmware, fase, ekspresi aktif, antrean, SSID, jumlah klien Wi-Fi, dan kebutuhan dari endpoint lokal.
+- **Google Maps** — membuka aplikasi Google Maps eksternal di HP.
+- **Maps via GPX** — impor file GPX, pratinjau jejak offline, pelacakan GPS foreground, dan pengiriman arah kompas serta jarak ke titik berikutnya ke OLED.
+- **Profil dan perangkat** — ringkasan fungsi dan wiring dapat dibuka dari kartu profil aplikasi.
+
+## Identitas aplikasi
+
+Nama launcher: **Mochi Buddy**  
+Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
+
+Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
 
 ## Wiring OLED
 
@@ -21,11 +36,10 @@ Periksa tegangan dan label pin sebelum menyolder.
 
 ## Mood dan kebutuhan
 
-- Lapar +1 setiap 2 menit.
-- Haus +1 setiap 90 detik.
+- Lapar bertambah 1 poin setiap 2 menit.
+- Haus bertambah 1 poin setiap 90 detik.
 - Capek naik saat Mochi terjaga dan turun 2 poin per menit ketika tidur.
 - Setelah 3 menit tanpa interaksi, Mochi marah sampai pengguna berinteraksi kembali.
-- Tombol **Beri makan**, **Beri minum**, **Ajak bermain**, dan **Istirahatkan** mengubah nilai/perilaku virtual.
 - Sakelar **Kebutuhan & mood otomatis Mochi** ON/OFF menghentikan atau melanjutkan perubahan otomatis; nilai terakhir tetap disimpan.
 - Semua nilai merupakan simulasi virtual, bukan pembacaan sensor biologis.
 
@@ -41,7 +55,7 @@ Pelacakan GPS berjalan selama aplikasi berada di depan. Saat aplikasi pindah ke 
 
 ## Google Maps eksternal
 
-Google Maps mengelola navigasi di HP. MOBOT tidak membaca feed petunjuk belokan dari intent pembuka Google Maps.
+Google Maps mengelola navigasi di HP. Mochi Buddy tidak membaca feed petunjuk belokan dari intent pembuka Google Maps.
 
 ## Koneksi
 
@@ -51,4 +65,4 @@ ESP32 membuat hotspot `Mochi-XXXX` di `192.168.4.1`; sandi bawaan `mochi1234` ji
 
 Workflow **Build MOBOT** berjalan melalui GitHub Actions pada push ke `main`. Unduh artifact `MOBOT-debug-apk` dari run terbaru yang sukses. APK dipasang pada Android, bukan iPhone.
 
-Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, dan Google Maps pada perangkat sebenarnya.
+Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, timer, dan Google Maps pada perangkat sebenarnya.
