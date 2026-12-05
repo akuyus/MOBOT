@@ -113,6 +113,7 @@ check("History is a dedicated destination with its own screen", "showHistoryMode
 check("Light and Dark palettes exist for all four modes", "if (lightMode)" in main and all(x in main for x in ("0xFFFFF6FA", "0xFFF1F8FB", "0xFFF3F8EF", "0xFFFFF8EF")))
 check("theme selection persists across launches", 'getBoolean("light_mode", false)' in main and 'putBoolean("light_mode", lightMode)' in main)
 check("header theme control slides its sun/moon icon", "class ThemeToggleView extends View" in main and "ValueAnimator.ofFloat" in main and "themeToggle.setOnClickListener(v -> toggleTheme())" in main and "setContentDescription" in main)
+check("selected tab styling survives whole-screen theme refresh", 'target.setTag(selected ? "mochi-tab-selected" : "mochi-tab-idle")' in main and '"mochi-tab-selected".equals(tag)' in main and '"mochi-tab-idle".equals(tag)' in main)
 check("GPX upload entry and picker", 'button("UNGGAH FILE GPX DARI HP"' in main and "Intent.ACTION_OPEN_DOCUMENT" in main)
 check("GPX upload has root validation and 10 MB cap", "validGpxRoot" in main and "MAX_GPX_BYTES" in main and "LimitedInputStream" in main and "FEATURE_PROCESS_DOCDECL" in main)
 check("GPX import and foreground GPS", "Intent.ACTION_OPEN_DOCUMENT" in main and "XmlPullParser" in main and "requestLocationUpdates(LocationManager.GPS_PROVIDER" in main)
