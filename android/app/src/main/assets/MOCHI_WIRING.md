@@ -1,4 +1,4 @@
-WIRING MOCHI ROBOT — OLED SAJA
+WIRING MOBOT — SATU LAYAR OLED
 Board utama: ESP32-C3 SuperMini
 Layar: OLED SSD1306 128 × 64 (I²C)
 Tegangan: 3,3 V
@@ -9,7 +9,7 @@ OLED SDA  -> ESP32-C3 GPIO0
 OLED SCL  -> ESP32-C3 GPIO1
 
 Catatan:
-- Firmware ini memakai satu layar OLED; TFT tidak digunakan.
+- Firmware ini memakai satu layar OLED. TFT tidak digunakan.
 - Satukan GND OLED dan ESP32-C3.
 - Pastikan modul kompatibel dengan 3,3 V sebelum menyambungkan.
 - Firmware mencoba alamat I²C 0x3C dan 0x3D.
@@ -18,3 +18,8 @@ Koneksi HP:
 - Sambungkan Android ke hotspot Mochi-XXXX.
 - Alamat robot 192.168.4.1, sandi bawaan mochi1234 jika belum diubah.
 - Pilih tetap terhubung meski jaringan Wi-Fi tidak memiliki internet.
+
+Tiga bagian aplikasi:
+1. EKSPRESI — katalog wajah, bar lapar/haus/capek, tombol rawat, sakelar otomatis.
+2. GOOGLE MAPS — membuka Google Maps eksternal pada HP.
+3. MAPS VIA GPX — impor rute GPX dan kirim arah/jarak ke OLED.
