@@ -94,7 +94,7 @@ check("gentle custom earcons replace monotonous system beeps", "AudioTrack" in m
 check("intro animation stays under three seconds", "elapsed / 2600f" in main and "}, 2850L);" in main)
 check("40 expressive states are exposed in Android gallery", all(x in main for x in ("celingak","mikir","penasaran","fokus","sinis","melamun","bola","kedipcepat","putarmata","senang","kaget","cinta","bintang","ketawa","malu","gugup","marah","sedih","pusing","mati","glitch","bersin","menguap","ngumpet","loading","scan","kedipsebelah","bingung","bangga","semangat","cemas","jengkel","mager","kedipsenyum","panik","hiper","lapar","haus","sakit","curiga")))
 check("expression gallery sends supported firmware expression codes", "addExpressionGroup" in main and 'robotPost("/api/main", "k="' in main)
-check("firmware declares 44 effects including 40 active expressions", fw.split("const DefEfek EFEK[] = {")[1].split("};")[0].match(/\{ "/g).length == 44)
+check("firmware declares 44 effects including 40 active expressions", fw.split("const DefEfek EFEK[] = {")[1].split("};")[0].count('{ "') == 44)
 check("weighted RNG avoids the five most recent effects", "efekRiwayat[5]" in fw and "efekAdaDiRiwayat(i)" in fw and "undiEfek(true, true, false)" in fw)
 check("effect duration varies between plays", "efekDurasiAktif" in fw and "rnd(-220, 220)" in fw)
 check("64-bit idle mask migrates legacy preferences", "uint64_t maskIdle" in fw and "prefs.getULong64" in fw and "prefs.putULong64" in fw and "maskIdleBig" in fw)
