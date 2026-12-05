@@ -18,7 +18,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK 37
+      - name: Install Android SDK 36
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -n 1)
           yes | "$SDKMANAGER" --licenses >/dev/null || true
@@ -38,7 +38,9 @@ jobs:
           fi
       - name: Build APK
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug
+        env:
+          GRADLE_OPTS: -Xmx5g -Dfile.encoding=UTF-8
+        run: gradle --no-daemon --max-workers=2 :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: MOBOT-debug-apk
