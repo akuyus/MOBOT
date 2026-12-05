@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="mochi_space_1">4dp</dimen>
+    <dimen name="mochi_space_2">8dp</dimen>
+    <dimen name="mochi_space_3">12dp</dimen>
+    <dimen name="mochi_space_4">16dp</dimen>
+    <dimen name="mochi_space_5">20dp</dimen>
+    <dimen name="mochi_space_6">24dp</dimen>
+    <dimen name="mochi_space_8">32dp</dimen>
+    <dimen name="mochi_touch_target">48dp</dimen>
+    <dimen name="mochi_shape_card">16dp</dimen>
+    <dimen name="mochi_shape_hero">24dp</dimen>
+</resources>
