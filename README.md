@@ -1,35 +1,39 @@
-# MOBOT — Mochi Robot
+# MOBOT — Mochi Robot v2.0
 
-Repositori privat untuk pengembangan robot Mochi: firmware ESP32-C3, layar OLED + TFT, dan aplikasi Android untuk mengirim petunjuk navigasi ke robot.
+Proyek privat untuk robot Mochi: firmware ESP32-C3, wajah dan animasi OLED, layar TFT untuk petunjuk navigasi, serta aplikasi Android.
 
-## Target perangkat
+## Struktur
 
-- Mikrokontroler: ESP32-C3 SuperMini.
-- OLED depan: SSD1306 128×64 I²C.
-- TFT belakang: ST7735S 0.96 inci 80×160 SPI.
-- Aplikasi pengendali: Android (bukan iOS).
+- `firmware/MochiRobot_v2.ino` — firmware utama ESP32-C3.
+- `android/` — source aplikasi Android dan konfigurasi build.
+- `original-v1.0/` — arsip source awal.
+- `docs/MOCHI_V2_WIRING.md` — catatan wiring.
+- `VERIFIKASI.md` — batas hasil pemeriksaan dan pengujian.
+- `.github/workflows/build.yml` — workflow build APK dan kompilasi firmware.
 
-## Struktur proyek
+## Perangkat
 
-- `firmware/` — sketch Arduino untuk ESP32-C3.
-- `android/` — source aplikasi Android.
-- `original-v1.0/` — arsip source awal agar fitur dan animasi lama tetap dapat ditelusuri.
-- `docs/` — wiring, cara build, dan catatan pengujian.
+- ESP32-C3 SuperMini.
+- OLED SSD1306 128×64 I²C: SDA GPIO0, SCL GPIO1.
+- TFT ST7735S 80×160 SPI: SCK GPIO4, MOSI GPIO6, RES GPIO3, DC GPIO5, CS GPIO7.
+- Aplikasi pengendali adalah Android, bukan iOS.
 
-## Arsitektur navigasi
+Periksa kembali pinout board clone dan spesifikasi modul TFT sebelum menyolder.
 
-Aplikasi Android menggunakan Google Navigation SDK untuk memperoleh instruksi belokan, jarak, nama jalan, dan teks navigasi, lalu mengirimkannya ke ESP32 melalui endpoint lokal `POST /api/nav`. TFT menampilkan instruksi ringkas; OLED tetap menampilkan wajah dan animasi Mochi.
+## Navigasi
 
-ESP32 pada mode Access Point lokal tidak menyediakan internet. Ponsel Android tetap memerlukan GPS dan koneksi internet untuk layanan navigasi.
+Aplikasi menggunakan Google Navigation SDK Android untuk memperoleh instruksi turn-by-turn dan mengirimkannya ke endpoint lokal ESP32 `POST /api/nav`. TFT menampilkan instruksi ringkas, sementara OLED tetap menjalankan wajah/animasi Mochi.
 
-## Status awal
+ESP32 Access Point lokal tidak menyediakan internet. Ponsel Android tetap memerlukan GPS dan koneksi internet. Perilaku data seluler bersamaan dengan Wi-Fi lokal harus diuji pada ponsel target.
 
-Repositori sedang disiapkan. Source proyek harus dimasukkan dan diperiksa sebelum build. APK belum dibangun dan firmware belum dikompilasi atau diuji pada perangkat keras.
+## Build
 
-## Keamanan API key
+Workflow **Build MOBOT** berjalan pada push ke `main` atau dapat dijalankan manual dari tab Actions. APK debug diunduh dari artifact `MOBOT-debug-apk` jika job Android berhasil. Job firmware mengompilasi sketch untuk ESP32-C3.
 
-Jangan commit API key Google ke Git. Simpan sebagai GitHub Actions Secret bernama `GOOGLE_NAVIGATION_API_KEY` setelah workflow build disiapkan. Batasi key pada package aplikasi dan API yang diperlukan.
+Untuk navigasi Google aktif, tambahkan GitHub Actions secret `MOCHI_MAPS_API_KEY` berisi API key yang dibatasi untuk package `com.mochi.robot` dan Navigation SDK. Jangan commit API key.
 
-## Lisensi
+## Status verifikasi
 
-Repositori ini privat untuk penggunaan pribadi. Periksa lisensi library pihak ketiga dan ketentuan Google Maps Platform sebelum distribusi.
+Pemeriksaan statis terdahulu mencatat 18 pemeriksaan lulus. Itu bukan bukti kompilasi. APK belum dapat dianggap tersedia sampai workflow Android berhasil; firmware juga belum dianggap teruji pada perangkat keras. Lihat `VERIFIKASI.md` dan `android/BUILD_APK.md`.
+
+Repositori ini privat untuk penggunaan pribadi.
