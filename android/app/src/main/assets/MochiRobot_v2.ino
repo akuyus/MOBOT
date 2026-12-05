@@ -1247,11 +1247,45 @@ void hAksi() {
   tutupNotif();
   String a = server.arg("a");
   if (a == "acak") perintahMain(acakEfekBebas());
-  else if (a == "bangun") { if (fase != F_AKTIF) { tAktif = kini; bangun(); } else perintahMain(idxKaget); }
-  else if (a == "ngantuk") { tAktif = kini; masukFase(F_NGANTUK); }
-  else if (a == "tidur") { tAktif = kini; masukFase(F_TIDUR); }
+  else if (a == "bangun") {
+    bool sudahAktif = (fase == F_AKTIF);
+    interaksi();
+    if (sudahAktif) perintahMain(idxKaget);
+  }
+  else if (a == "ngantuk") { interaksi(); masukFase(F_NGANTUK); }
+  else if (a == "tidur") { interaksi(); masukFase(F_TIDUR); }
   else { galatJson(400, "aksi"); return; }
   kirimJson("{\"ok\":true}");
+}
+
+void hRawat() {
+  sentuhWifi();
+  tutupNotif();
+  String a = server.arg("a");
+  if (a != "makan" && a != "minum" && a != "temani" && a != "istirahat") {
+    galatJson(400, "rawat");
+    return;
+  }
+
+  interaksi(); // tindakan dari pengguna mengakhiri mood marah dan membangunkan Mochi
+  if (a == "makan") {
+    kebutuhanLapar = (uint8_t)max(0, (int)kebutuhanLapar - 70);
+    mulaiEfekSegera(idxSenang);
+  } else if (a == "minum") {
+    kebutuhanHaus = (uint8_t)max(0, (int)kebutuhanHaus - 70);
+    mulaiEfekSegera(idxSenang);
+  } else if (a == "temani") {
+    mulaiEfekSegera(idxSenang);
+  } else {
+    masukFase(F_TIDUR);
+  }
+
+  kebutuhanKotor = true;
+  simpanKebutuhan();
+  char b[128];
+  snprintf(b, sizeof b, "{\"ok\":true,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d}",
+      (unsigned)kebutuhanLapar, (unsigned)kebutuhanHaus, (unsigned)kebutuhanCapek, mochiMarah ? 1 : 0);
+  kirimJson(b);
 }
 
 void hGpx() {
@@ -1307,6 +1341,7 @@ void siapkanRute() {
   server.on("/api/pengaturan", HTTP_POST, hSetPengaturan);
   server.on("/api/main", HTTP_POST, hMain);
   server.on("/api/aksi", HTTP_POST, hAksi);
+  server.on("/api/rawat", HTTP_POST, hRawat);
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
@@ -1552,6 +1587,16 @@ button{font-family:inherit;touch-action:manipulation}
 .efek{display:flex;align-items:center;gap:10px;min-height:54px;padding:8px 12px;border:2px solid transparent;border-radius:14px;background:var(--b);color:var(--t);font-size:15px;text-align:left}
 .efek.main{border-color:var(--a)}
 .emo{font-size:24px;line-height:1}
+.needs{display:grid;grid-template-columns:1fr;gap:13px;margin:10px 0 4px}
+.needHead{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;margin-bottom:5px}
+.needHead b{color:var(--r);font-weight:650;font-variant-numeric:tabular-nums}
+.needTrack{height:12px;border-radius:99px;background:var(--b);overflow:hidden}
+.needFill{height:100%;width:0;border-radius:99px;background:var(--a);transition:width .3s ease,background .3s ease}
+.needFill.urgent{background:var(--x)}
+.needButtons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.needButtons .btn{min-width:0}
+#needMood{font-size:13px;color:var(--r);margin:11px 0 0}
+.needHint{font-size:12px;color:var(--r);margin:7px 0 0}
 .efek:active,.btn:active,.pil:active{transform:scale(.96)}
 .baris{display:flex;gap:8px;margin-top:10px}
 .btn{flex:1;min-height:46px;border:0;border-radius:12px;background:var(--b);color:var(--t);font-size:15px;font-weight:600;padding:0 8px}
@@ -1583,6 +1628,32 @@ summary{font-weight:600;font-size:15px;padding:12px 0}
 <div id="putus" class="putus" hidden>Terputus dari robot. Mencoba lagi…</div>
 <noscript><div class="putus">Halaman ini butuh JavaScript.</div></noscript>
 
+<section class="k" id="petCard">
+  <h2>Kebutuhan & mood Mochi</h2>
+  <div class="needs">
+    <div>
+      <div class="needHead"><span>🍙 Lapar</span><b id="laparValue">18%</b></div>
+      <div class="needTrack"><div class="needFill" id="laparBar"></div></div>
+    </div>
+    <div>
+      <div class="needHead"><span>💧 Haus</span><b id="hausValue">14%</b></div>
+      <div class="needTrack"><div class="needFill" id="hausBar"></div></div>
+    </div>
+    <div>
+      <div class="needHead"><span>😴 Capek</span><b id="capekValue">8%</b></div>
+      <div class="needTrack"><div class="needFill" id="capekBar"></div></div>
+    </div>
+  </div>
+  <div class="needButtons">
+    <button class="btn" id="beriMakan">🍙 Beri makan</button>
+    <button class="btn" id="beriMinum">💧 Beri minum</button>
+    <button class="btn" id="temani">🎮 Ajak bermain</button>
+    <button class="btn" id="istirahatkan">🛏️ Istirahatkan</button>
+  </div>
+  <p id="needMood">Mochi sedang baik-baik saja.</p>
+  <p class="needHint">Bar bertambah saat waktu berjalan. Setelah 3 menit tanpa interaksi, Mochi akan marah. Nilai ini adalah simulasi virtual, bukan sensor fisik.</p>
+</section>
+
 <section class="k">
   <h2>Mainkan efek</h2>
   <div class="tab" id="tab"></div>
@@ -1608,7 +1679,8 @@ summary{font-weight:600;font-size:15px;padding:12px 0}
   <label>Kecerahan <b></b><input type="range" data-k="kec" data-u="%" data-d="2.55" min="2" max="100"></label>
   <label>Ngantuk setelah didiamkan <b></b><input type="range" data-k="ngt" data-m="60" data-u=" menit" data-nol="tidak pernah" min="0" max="30"></label>
   <label>Tidur setelah didiamkan <b></b><input type="range" data-k="tdr" data-m="60" data-u=" menit" min="1" max="60"></label>
-  <label>Layar mati setelah tidur <b></b><input type="range" data-k="lym" data-m="60" data-u=" menit" data-nol="tidak pernah" min="0" max="60"></label>
+  <label>Layar mati setelah tidur <b></b><input type="range" data-k="lym" data-m="60" data-u=" menit" data-nol="AOD selalu aktif" min="0" max="60"></label>
+  <p class="kecil">AOD: pilih 0 agar wajah OLED tetap tampil. Saat Mochi tidur, kecerahan otomatis diredupkan.</p>
   <label class="sw">Putar layar 180° <input type="checkbox" data-k="put"></label>
 </section>
 
@@ -1666,6 +1738,36 @@ function gambarGrid(){
   });
 }
 function sorot(k){document.querySelectorAll('.efek').forEach(b=>b.classList.toggle('main',b.dataset.k==k))}
+function gambarKebutuhan(){
+  const level=[
+    ['lapar','laparBar','laparValue'],
+    ['haus','hausBar','hausValue'],
+    ['capek','capekBar','capekValue']
+  ];
+  level.forEach(([key,barId,valueId])=>{
+    const nilai=Math.max(0,Math.min(100,Number(st[key]||0)));
+    const bar=$('#'+barId);
+    bar.style.width=nilai+'%';
+    bar.classList.toggle('urgent',nilai>=70);
+    bar.setAttribute('aria-valuenow',String(nilai));
+    $('#'+valueId).textContent=nilai+'%';
+  });
+  let pesan='Mochi sedang baik-baik saja.';
+  if(!st.pet) pesan='Mood otomatis sedang OFF. Aktifkan di Pengaturan untuk menjalankan kebutuhan dan mood.';
+  else if(st.marah) pesan='😡 Mochi marah karena terlalu lama tidak diajak berinteraksi. Sentuh ekspresi atau ajak bermain.';
+  else if(st.lapar>=70) pesan='🍙 Mochi lapar. Beri makan agar rasa laparnya turun.';
+  else if(st.haus>=70) pesan='💧 Mochi haus. Beri minum sekarang.';
+  else if(st.capek>=75) pesan='😴 Mochi sangat capek. Istirahatkan agar energinya pulih.';
+  else if(st.capek>=45) pesan='Mochi mulai lelah. Tidak ada salahnya istirahat sebentar.';
+  $('#needMood').textContent=pesan;
+}
+async function rawat(aksi,pesan){
+  try{
+    await api('/api/rawat',{a:aksi});
+    await poll();
+    toast(pesan);
+  }catch(_){toast('Perawatan Mochi gagal dikirim')}
+}
 async function main(e){
   try{await api('/api/main',{k:e.k});toast('Memainkan: '+e.n);sorot(e.k)}catch(_){toast('Gagal mengirim')}
 }
@@ -1739,7 +1841,7 @@ async function poll(){
   if(document.hidden)return;
   try{
     st=await api('/api/info');gagal=0;$('#putus').hidden=true;
-    $('#status').textContent=FASE[st.fase]||'';$('#ver').textContent='v'+st.v;sorot(st.efek);
+    $('#status').textContent=st.marah?'marah':(FASE[st.fase]||'');$('#ver').textContent='v'+st.v;sorot(st.efek);gambarKebutuhan();
   }catch(_){if(++gagal>=2){$('#putus').hidden=false;$('#status').textContent='terputus'}}
 }
 
@@ -1753,6 +1855,10 @@ PRESET.forEach(p=>{const b=document.createElement('button');b.className='pil';b.
 $('#acak').onclick=()=>aksi('acak','Efek acak 🎲');
 $('#bangun').onclick=()=>aksi('bangun','Bangun!');
 $('#tidur').onclick=()=>aksi('tidur','Zzz…');
+$('#beriMakan').onclick=()=>rawat('makan','Mochi sudah diberi makan 🍙');
+$('#beriMinum').onclick=()=>rawat('minum','Mochi sudah diberi minum 💧');
+$('#temani').onclick=()=>rawat('temani','Mochi senang diajak bermain 🎮');
+$('#istirahatkan').onclick=()=>rawat('istirahat','Mochi mulai beristirahat 😴');
 $('#simpanwifi').onclick=()=>{
   const s=$('#ssid').value.trim(),p=$('#sandi').value;
   if(s.length<1||s.length>14||/["\\]/.test(s+p))return toast('Nama 1–14 karakter, tanpa " atau \\');
