@@ -1261,6 +1261,7 @@ void hAksi() {
 void hRawat() {
   sentuhWifi();
   tutupNotif();
+  if (!cfg.petAktif) { galatJson(409, "fitur kebutuhan OFF"); return; }
   String a = server.arg("a");
   if (a != "makan" && a != "minum" && a != "temani" && a != "istirahat") {
     galatJson(400, "rawat");
@@ -1644,6 +1645,8 @@ summary{font-weight:600;font-size:15px;padding:12px 0}
       <div class="needTrack"><div class="needFill" id="capekBar"></div></div>
     </div>
   </div>
+  <label class="sw">Kebutuhan & mood otomatis Mochi <input type="checkbox" data-k="pet"></label>
+  <p class="needHint">OFF membekukan nilai lapar, haus, capek, dan mood marah otomatis. Nyalakan lagi untuk melanjutkan.</p>
   <div class="needButtons">
     <button class="btn" id="beriMakan">🍙 Beri makan</button>
     <button class="btn" id="beriMinum">💧 Beri minum</button>
@@ -1690,8 +1693,6 @@ summary{font-weight:600;font-size:15px;padding:12px 0}
     <select data-k="wfm"><option value="0">Tidak pernah</option><option value="5">5 menit</option><option value="10">10 menit</option><option value="20">20 menit</option><option value="30">30 menit</option><option value="60">1 jam</option></select></label>
   <label class="sw">WiFi menyala saat robot dihidupkan <input type="checkbox" data-k="wfa"></label>
   <label class="sw">LED biru saat WiFi aktif <input type="checkbox" data-k="led"></label>
-  <label class="sw">Kebutuhan & mood otomatis Mochi <input type="checkbox" data-k="pet"></label>
-  <p class="kecil">OFF menghentikan lapar, haus, capek, dan mood marah otomatis. Nilai terakhir tetap tersimpan.</p>
   <label>Nama WiFi (1–14 karakter)<input type="text" id="ssid" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <label>Kata sandi (8–14 karakter)<input type="text" id="sandi" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <div class="baris"><button class="btn" id="simpanwifi">Simpan nama dan sandi</button></div>
@@ -1752,8 +1753,10 @@ function gambarKebutuhan(){
     bar.setAttribute('aria-valuenow',String(nilai));
     $('#'+valueId).textContent=nilai+'%';
   });
+  const aktif=!!st.pet;
+  ['beriMakan','beriMinum','temani','istirahatkan'].forEach(id=>{$('#'+id).disabled=!aktif;});
   let pesan='Mochi sedang baik-baik saja.';
-  if(!st.pet) pesan='Mood otomatis sedang OFF. Aktifkan di Pengaturan untuk menjalankan kebutuhan dan mood.';
+  if(!aktif) pesan='Fitur kebutuhan & mood otomatis sedang OFF. Nyalakan sakelar untuk merawat Mochi.';
   else if(st.marah) pesan='😡 Mochi marah karena terlalu lama tidak diajak berinteraksi. Sentuh ekspresi atau ajak bermain.';
   else if(st.lapar>=70) pesan='🍙 Mochi lapar. Beri makan agar rasa laparnya turun.';
   else if(st.haus>=70) pesan='💧 Mochi haus. Beri minum sekarang.';
