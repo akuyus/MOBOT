@@ -1,0 +1,1810 @@
+/*
+  MOCHI ROBOT v1.0 - gantungan kunci ESP32-C3 SuperMini + OLED 0,96"
+  ====================================================================
+  Board   : ESP32C3 Dev Module (ESP32-C3 SuperMini), USB CDC On Boot = Enabled
+  Library : Adafruit SSD1306 + Adafruit GFX  (WiFi, WebServer, Preferences = bawaan core ESP32)
+  Wiring  : OLED VCC->3V3, GND->GND, SDA->GPIO0, SCL->GPIO1
+
+  Pemakaian singkat
+   - Robot hidup -> mata terbuka -> sekitar 2 detik kemudian layar menampilkan nama WiFi,
+     sandi, dan alamat (bawaan: Mochi-XXXX / mochi1234 / 192.168.4.1).
+   - iPhone: Pengaturan > WiFi > Mochi-XXXX, lalu Safari ke http://192.168.4.1
+   - Tombol BOOT: ketuk = kaget | tahan = senang | tahan 3 dtk = WiFi hidup/mati | tahan 10 dtk = reset
+   - WiFi mati sendiri setelah 10 menit ditinggal (atur di halaman) supaya baterai awet.
+
+  Peta file (cari "=== N." untuk lompat ke bagian)
+    1 tipe data dan struct pengaturan      10 siklus energi (aktif - ngantuk - tidur)
+    2 pin, OLED, variabel dasar            11 pengaturan tersimpan (NVS)
+    3 utilitas (acak, waktu aman)          12 WiFi + server web + API
+    4 OLED (mulai, kecerahan, hash layar)  13 susun target wajah + haluskan (tiap frame)
+    5 menggambar wajah + layar info WiFi   14 tombol BOOT
+    6 kedip acak (RNG)                     15 tes lewat Serial Monitor
+    7 lirik acak (RNG)                     16 setup + loop
+    8 KATALOG EFEK (tambah efek di sini)   17 halaman kontrol (HTML/CSS/JS)
+    9 pelari efek + sutradara idle
+
+  Ingin mengubah bawaan? Lihat struct Pengaturan (bagian 1) dan konstanta CPU_MHZ (bagian 2).
+  Ingin menambah efek? Tulis fungsi fxNamaku(t) dan satu baris di tabel EFEK (bagian 8).
+*/
+#include <Wire.h>
+#include <SPI.h>
+#include <Adafruit_ST7735.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <esp_random.h>
+#include <stdarg.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+
+// ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
+enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
+enum Bentuk : uint8_t { B_KOTAK, B_BUSUR, B_HATI, B_BINTANG, B_SPIRAL, B_X, B_PUTAR };
+enum Kategori : uint8_t { K_UMUM, K_EMOSI, K_LUCU, K_TIDUR };
+enum Notif    : uint8_t { N_TIDAK, N_WIFI_ON, N_WIFI_OFF, N_RESET };   // layar info yang menggantikan wajah
+
+// Parameter wajah. Pasangan kiri/kanan berurutan supaya bisa diisi sekaligus (set2).
+enum Param : uint8_t {
+  P_GX, P_GY,               // arah pandang -1..1
+  P_GAP, P_R,               // jarak antar mata, radius sudut
+  P_WL, P_WR,               // lebar mata
+  P_HL, P_HR,               // tinggi mata
+  P_BL, P_BR,               // bukaan kelopak 0..1
+  P_TL, P_TR,               // kelopak atas miring: + marah, - sedih
+  P_UL, P_UR,               // kelopak bawah naik 0..1 (pipi senang)
+  P_XL, P_YL, P_XR, P_YR,   // geser per mata (px)
+  P_JUMLAH
+};
+
+const uint8_t F_KEDIP = 1;  // efek membiarkan kedip acak tetap jalan
+const uint8_t F_LIRIK = 2;  // efek membiarkan lirik acak tetap jalan
+
+struct DefEfek {
+  const char *kode;         // id singkat (dipakai HP di Bagian 4)
+  const char *nama;         // nama untuk daftar/menu
+  uint8_t     kat;          // Kategori: K_UMUM, K_EMOSI, K_LUCU, K_TIDUR
+  uint16_t    durasi;       // ms
+  uint8_t     bobot[3];     // bobot undian idle: [aktif, ngantuk, tidur]
+  uint8_t     flags;
+  void      (*langkah)(uint32_t t);   // isi target wajah menurut t (ms sejak efek mulai)
+  void      (*lapisan)(uint32_t t);   // hiasan gambar di atas wajah (boleh nullptr)
+};
+extern const DefEfek EFEK[];            // didefinisikan di bagian 8, dipakai oleh bagian menggambar
+
+struct Pengaturan {
+  uint8_t  kecerahan      = 207;   // 5..255 (kontras OLED)
+  uint8_t  aktivitas      = 3;     // 1 tenang .. 5 lincah: seberapa sering aksi idle
+  uint8_t  frekKedip      = 3;     // 1 jarang .. 5 sering
+  uint16_t ngantukDetik   = 120;   // diam sekian detik -> ngantuk (0 = tidak pernah tidur)
+  uint16_t tidurDetik     = 180;   // diam sekian detik -> tidur
+  uint16_t layarMatiDetik = 0;     // tidur sekian detik -> layar mati (0 = tidak pernah)
+  bool     putarLayar     = false; // true kalau OLED terpasang terbalik
+  bool     wifiAwal       = true;  // WiFi menyala saat robot dihidupkan
+  uint8_t  wifiMenit      = 10;    // WiFi mati otomatis setelah ditinggal sekian menit (0 = tidak pernah)
+  bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
+  uint32_t maskIdle       = 0x7FFFFFFFu;   // bit ke-i = efek nomor i boleh muncul sendiri
+  char     ssid[16]       = "";    // kosong = otomatis "Mochi-XXXX"
+  char     sandi[16]      = "mochi1234";
+};
+Pengaturan cfg;
+
+// ======================= 2. PIN, OLED, DATA DASAR =======================
+const int PIN_SDA    = 0;   // OLED SDA
+const int PIN_SCL    = 1;   // OLED SCL
+const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
+const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
+
+// TFT ST7735S mini 80x160, SPI hardware; rotation 1 menampilkan 160x80 landscape.
+// GPIO4=SCK, GPIO6=MOSI, GPIO7=CS, GPIO5=DC, GPIO3=RESET; GPIO0/1 tetap OLED.
+const int TFT_SCK  = 4;
+const int TFT_MOSI = 6;
+const int TFT_CS   = 7;
+const int TFT_DC   = 5;
+const int TFT_RST  = 3;
+
+Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+Adafruit_ST7735 tft(&SPI, TFT_CS, TFT_DC, TFT_RST);
+bool tftSiap = false;
+bool navAktif = false;
+char navState[16] = "stopped";
+char navArah[16] = "straight";
+char navJalan[36] = "";
+char navInstruksi[52] = "";
+uint16_t navJarak = 0;
+uint8_t  alamatOled = 0x3C;
+uint32_t hashLayar = 0;
+uint8_t  kecerahanSekarang = 255;
+
+//                               GX GY GAP R   WL  WR  HL  HR  BL BR TL TR UL UR XL YL XR YR
+const float NILAI_DASAR[P_JUMLAH] = { 0, 0, 18, 10, 34, 34, 38, 38, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+const float K_DASAR[P_JUMLAH]     = { .25f, .25f, .25f, .3f, .3f, .3f, .3f, .3f, .5f, .5f,
+                                      .3f, .3f, .3f, .3f, .3f, .3f, .3f, .3f };
+const uint32_t CPU_MHZ = 80;                        // 80 MHz hemat arus dibanding 160 MHz (WiFi tetap jalan). 0 = bawaan
+const float SKALA_AKSI[5]  = { 2.0f, 1.4f, 1.0f, 0.7f, 0.45f };    // makin besar level, makin sering
+const float SKALA_KEDIP[5] = { 1.7f, 1.3f, 1.0f, 0.75f, 0.55f };
+
+float cur[P_JUMLAH], tgt[P_JUMLAH], kk[P_JUMLAH];   // nilai sekarang, target, kecepatan haluskan
+Bentuk   bentuk = B_KOTAK;
+Fase     fase = F_AKTIF;
+uint32_t kini = 0;                                  // "sekarang": diambil sekali per putaran loop
+uint32_t tMasukFase = 0, tAktif = 0;
+
+// kedip
+uint8_t  kdTahap = 0, kdJenis = 0, kdSisa = 0;      // tahap: 0 menunggu, 1 menutup, 2 membuka
+uint16_t kdTutup = 110, kdBuka = 120;
+float    kdTargetTutup = 0, kdKTutup = .5f, kdKBuka = .5f;
+uint32_t tKedip = 0, kdWaktu = 0;
+
+// lirik
+float    lirikX = 0, lirikY = 0, getarX = 0, getarY = 0;
+uint32_t tLirik = 0, tGetar = 0;
+
+// efek
+int      efekAktif = -1, efekTerakhir = -1, antrian[4], nAntri = 0;
+uint32_t efekMulai = 0, tAksi = 0;
+uint8_t  efekVar = 0;                               // angka acak per pemutaran (variasi arah, dll.)
+uint32_t tEfek = 0;                                 // ms sejak efek aktif mulai (untuk animasi gambar)
+int      idxKaget = -1, idxSenang = -1;
+bool     efekAcak = false;                          // efek aktif berasal dari undian idle (bukan perintah)
+bool     wifiAktif = false;
+Notif    notif = N_TIDAK;                           // layar info yang menggantikan wajah sebentar
+uint32_t notifSampai = 0, tInfoAwal = 0, tWifiAwal = 0;
+int      notifDetik = 0;
+
+// ======================= 3. UTILITAS =======================
+bool  sudah(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }   // aman saat millis() berputar
+uint32_t sejak(uint32_t now, uint32_t t) { int32_t d = (int32_t)(now - t); return d < 0 ? 0 : (uint32_t)d; }
+int   rnd(int a, int b) { return (int)random(a, b + 1); }                  // acak bulat, a..b inklusif
+float rndf(float a, float b) { return a + (b - a) * (random(0, 10001) / 10000.0f); }
+float klem(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+void  set2(int p, float v)  { tgt[p] = v; tgt[p + 1] = v; }                // isi mata kiri + kanan
+void  setK2(int p, float v) { kk[p]  = v; kk[p + 1]  = v; }
+float noise(uint32_t k) {                             // acak deterministik -1..1 (getar, percikan)
+  uint32_t h = k * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+  return ((h & 1023) / 511.5f) - 1.0f;
+}
+float segitiga(float x) { x -= floorf(x); return x < 0.5f ? x * 2 : 2 - x * 2; }   // 0..1..0 tiap 1.0
+int pusatX(int e) {                                   // pusat mata e (0 kiri, 1 kanan) di layar
+  int s = (e == 0) ? -1 : 1;
+  return (int)lroundf(64 + s * (cur[P_GAP] / 2 + cur[P_WL + e] / 2) + cur[P_GX] * 16 + cur[P_XL + 2 * e]);
+}
+int pusatY(int e) { return (int)lroundf(32 + cur[P_GY] * 8 + cur[P_YL + 2 * e]); }
+
+// ======================= 4. OLED =======================
+bool mulaiOled() {                                    // coba 3 kali: sebagian modul OLED butuh waktu setelah dinyalakan
+  const uint8_t kandidat[2] = {0x3C, 0x3D};
+  for (int coba = 0; coba < 3; coba++) {
+    for (int i = 0; i < 2; i++) {
+      if (oled.begin(SSD1306_SWITCHCAPVCC, kandidat[i])) { alamatOled = kandidat[i]; return true; }
+    }
+    delay(100);
+  }
+  return false;
+}
+
+void galatOled() {
+  Serial.println("OLED tidak terdeteksi (alamat 0x3C / 0x3D). Cek kabel VCC, GND, SDA, SCL.");
+  while (true) {                                      // LED kedip cepat = OLED bermasalah
+    for (int i = 0; i < 4; i++) { digitalWrite(PIN_LED, LOW); delay(100); digitalWrite(PIN_LED, HIGH); delay(100); }
+    if (mulaiOled()) ESP.restart();                   // OLED akhirnya terbaca (mis. kabel baru dicolok): mulai ulang bersih
+  }
+}
+
+void aturKecerahan(uint8_t v) {
+  if (v == kecerahanSekarang) return;
+  kecerahanSekarang = v;
+  oled.ssd1306_command(SSD1306_SETCONTRAST);
+  oled.ssd1306_command(v);
+}
+uint8_t redup(uint8_t v, uint8_t bagi) { uint8_t r = v / bagi; return r < 2 ? 2 : r; }
+
+uint8_t kecerahanFase() {                             // kecerahan layar sesuai fase (ngantuk/tidur lebih redup)
+  if (fase == F_AKTIF) return cfg.kecerahan;
+  return redup(cfg.kecerahan, fase == F_NGANTUK ? 2 : 8);
+}
+
+// kirim ke layar hanya kalau gambarnya berubah (hemat waktu I2C dan baterai)
+void tampilkanBilaBerubah() {
+  const uint8_t *b = oled.getBuffer();
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < 1024; i++) { h ^= b[i]; h *= 16777619u; }
+  if (h != hashLayar) { hashLayar = h; oled.display(); }
+}
+
+void sapaLayar() {
+  oled.clearDisplay();
+  oled.setTextColor(SSD1306_WHITE);
+  oled.setTextSize(3);
+  oled.setCursor(19, 2);  oled.print("MOCHI");
+  oled.setCursor(19, 28); oled.print("ROBOT");
+  oled.setTextSize(1);
+  oled.setCursor(28, 56); oled.print("OLED OK 0x"); oled.print(alamatOled, HEX);
+  oled.display();
+  delay(900);
+  hashLayar = 0;
+}
+
+// ======================= TFT ST7735S NAVIGASI (80x160) =======================
+// Panel belakang selalu menampilkan navigasi saat aktif. OLED depan tetap menggambar wajah.
+// Data dikirim aplikasi Android melalui POST /api/nav.
+void salinTeksAscii(char *tujuan, size_t kapasitas, const String &sumber) {
+  if (!kapasitas) return;
+  size_t n = 0;
+  for (size_t i = 0; i < sumber.length() && n + 1 < kapasitas; i++) {
+    char c = sumber[i];
+    if (c >= 32 && c <= 126) tujuan[n++] = c;
+  }
+  tujuan[n] = 0;
+}
+
+void tftTextCenter(const char *text, int y, uint8_t size) {
+  tft.setTextSize(size);
+  int16_t x1, y1; uint16_t w, h;
+  tft.getTextBounds(text, 0, y, &x1, &y1, &w, &h);
+  int x = (160 - (int)w) / 2;
+  if (x < 0) x = 0;
+  tft.setCursor(x, y);
+  tft.print(text);
+}
+
+void tftPanah(const char *arah) {
+  const uint16_t W = ST77XX_WHITE;
+  // Ikon panah di area kiri panel 160x80 (landscape).
+  if (!strcmp(arah, "left") || !strcmp(arah, "slight_left") || !strcmp(arah, "keep_left")) {
+    tft.fillRect(22, 34, 39, 9, W);
+    tft.fillTriangle(4, 38, 27, 20, 27, 56, W);
+    if (!strcmp(arah, "slight_left")) tft.drawLine(49, 34, 61, 24, W);
+  } else if (!strcmp(arah, "right") || !strcmp(arah, "slight_right") || !strcmp(arah, "keep_right")) {
+    tft.fillRect(20, 34, 42, 9, W);
+    tft.fillTriangle(76, 38, 54, 20, 54, 56, W);
+    if (!strcmp(arah, "slight_right")) tft.drawLine(30, 34, 18, 24, W);
+  } else if (!strcmp(arah, "uturn")) {
+    tft.drawRoundRect(15, 20, 48, 39, 17, W);
+    tft.fillRect(15, 40, 48, 20, ST77XX_BLACK);
+    tft.fillTriangle(14, 43, 32, 43, 14, 24, W);
+  } else if (!strcmp(arah, "roundabout")) {
+    tft.drawCircle(39, 38, 19, W);
+    tft.drawCircle(39, 38, 12, W);
+    tft.fillTriangle(50, 17, 62, 23, 49, 29, W);
+  } else if (!strcmp(arah, "arrive")) {
+    tft.drawCircle(40, 38, 20, W); tft.drawCircle(40, 38, 12, W);
+    tft.fillCircle(40, 38, 4, W);
+  } else {
+    tft.fillRect(36, 30, 9, 25, W);
+    tft.fillTriangle(40, 17, 22, 36, 58, 36, W);
+  }
+}
+
+void renderTftNavigasi() {
+  if (!tftSiap) return;
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.drawFastHLine(0, 14, 160, ST77XX_WHITE);
+  tft.setTextSize(1);
+  tft.setCursor(4, 3); tft.print("MOCHI NAV");
+  tft.setCursor(111, 3); tft.print("ST7735S");
+
+  if (!navAktif || !strcmp(navState, "stopped")) {
+    tftTextCenter("NAV READY", 25, 2);
+    tftTextCenter("Buka aplikasi untuk mulai", 49, 1);
+    tftTextCenter("Balik Mochi saat navigasi", 64, 1);
+    return;
+  }
+  if (!strcmp(navState, "rerouting")) {
+    tftTextCenter("RUTE DIPERBARUI", 31, 2);
+    tftTextCenter("Mencari jalan baru...", 53, 1);
+    return;
+  }
+
+  tftPanah(navArah);
+  char jarak[16];
+  if (navJarak >= 1000) snprintf(jarak, sizeof(jarak), "%.1f km", navJarak / 1000.0f);
+  else snprintf(jarak, sizeof(jarak), "%u m", (unsigned)navJarak);
+  tft.setTextSize(2);
+  tft.setCursor(83, 24); tft.print(jarak);
+  tft.setTextSize(1);
+  tft.setCursor(82, 47); tft.print("MENUJU BELOK");
+
+  tft.drawFastHLine(0, 59, 160, ST77XX_WHITE);
+  char jalan[25]; snprintf(jalan, sizeof(jalan), "%.22s", navJalan[0] ? navJalan : "Ikuti jalan");
+  char instruksi[25]; snprintf(instruksi, sizeof(instruksi), "%.22s", navInstruksi[0] ? navInstruksi : "Ikuti rute");
+  tft.setCursor(3, 62); tft.print(jalan);
+  tft.setCursor(3, 72); tft.print(instruksi);
+}
+
+void mulaiTft() {
+  // OLED memakai I2C GPIO0/1; TFT memakai SPI GPIO4/6/7.
+  SPI.begin(TFT_SCK, -1, TFT_MOSI, TFT_CS);
+  tft.initR(INITR_MINI160x80); // panel ST7735S 80x160 piksel
+  tft.setRotation(1);          // layar fisik pada foto berbentuk lebar: 160x80
+  tft.setSPISpeed(16000000);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextWrap(false);
+  tftSiap = true;
+  renderTftNavigasi();
+  Serial.println("TFT ST7735S siap: 160x80 landscape");
+}
+
+
+
+
+
+
+// ======================= 5. MENGGAMBAR WAJAH =======================
+void gambarZ(int x, int y, int s) {                   // huruf Z dari tiga garis
+  oled.drawLine(x, y, x + s, y, SSD1306_WHITE);
+  oled.drawLine(x + s, y, x, y + s, SSD1306_WHITE);
+  oled.drawLine(x, y + s, x + s, y + s, SSD1306_WHITE);
+}
+
+void miniHati(int x, int y, int sk) {                 // hati kecil 5x4 piksel, diperbesar sk kali
+  static const uint8_t pola[4] = {0x0A, 0x1F, 0x0E, 0x04};
+  for (int r = 0; r < 4; r++)
+    for (int c = 0; c < 5; c++)
+      if (pola[r] & (0x10 >> c)) oled.fillRect(x + c * sk, y + r * sk, sk, sk, SSD1306_WHITE);
+}
+
+void tetes(int x, int y) {                            // tetes air, ujung runcing di atas
+  oled.fillCircle(x, y, 2, SSD1306_WHITE);
+  oled.fillTriangle(x, y - 5, x - 2, y - 1, x + 2, y - 1, SSD1306_WHITE);
+}
+
+void kilau(int x, int y, int r) {                     // bintang kecil 4 sudut
+  oled.drawFastHLine(x - r, y, 2 * r + 1, SSD1306_WHITE);
+  oled.drawFastVLine(x, y - r, 2 * r + 1, SSD1306_WHITE);
+  if (r >= 3) {
+    oled.drawPixel(x - 1, y - 1, SSD1306_WHITE); oled.drawPixel(x + 1, y - 1, SSD1306_WHITE);
+    oled.drawPixel(x - 1, y + 1, SSD1306_WHITE); oled.drawPixel(x + 1, y + 1, SSD1306_WHITE);
+  }
+}
+
+void tandaSeru(int x, int y) {                        // tanda seru ! (3 px lebar)
+  oled.fillRect(x, y, 3, 8, SSD1306_WHITE);
+  oled.fillRect(x, y + 10, 3, 3, SSD1306_WHITE);
+}
+
+void tandaMarah(int x, int y) {                       // empat siku tebal, seperti simbol urat marah
+  uint16_t c = SSD1306_WHITE;
+  for (int d = 0; d < 2; d++) {
+    oled.drawFastHLine(x - 6, y - 6 + d, 5, c); oled.drawFastVLine(x - 6 + d, y - 6, 5, c);
+    oled.drawFastHLine(x + 2, y - 6 + d, 5, c); oled.drawFastVLine(x + 5 + d, y - 6, 5, c);
+    oled.drawFastHLine(x - 6, y + 5 + d, 5, c); oled.drawFastVLine(x - 6 + d, y + 2, 5, c);
+    oled.drawFastHLine(x + 2, y + 5 + d, 5, c); oled.drawFastVLine(x + 5 + d, y + 2, 5, c);
+  }
+}
+
+void garisPipi(int x, int y) {                        // tiga garis miring /// tanda pipi merona
+  for (int i = 0; i < 3; i++) oled.drawLine(x - 4 + i * 6, y, x - 7 + i * 6, y + 4, SSD1306_WHITE);
+}
+
+// ---- bentuk mata khusus (cx, cy = pusat mata) ----
+void gambarBusur(int cx, int cy, int W) {             // mata senang ^ ^ : setengah cincin tebal 6 px
+  int R = W / 2;
+  oled.fillCircle(cx, cy, R, SSD1306_WHITE);
+  oled.fillCircle(cx, cy, R - 6, SSD1306_BLACK);
+  oled.fillRect(cx - R, cy + 1, 2 * R + 1, R, SSD1306_BLACK);
+}
+
+void gambarHati(int cx, int cy, int a) {              // a = setengah lebar hati
+  int r = a / 2; if (r < 3) r = 3;
+  int cyc = cy - r;
+  oled.fillCircle(cx - r, cyc, r, SSD1306_WHITE);
+  oled.fillCircle(cx + r, cyc, r, SSD1306_WHITE);
+  oled.fillTriangle(cx - 2 * r + 1, cyc + r / 3, cx + 2 * r - 1, cyc + r / 3, cx, cyc + 3 * r, SSD1306_WHITE);
+}
+
+void gambarBintang(int cx, int cy, int R, float rot) {
+  int px[10], py[10];
+  for (int k = 0; k < 10; k++) {    float a = rot + k * PI / 5.0f - PI / 2.0f;
+    float rr = (k % 2 == 0) ? R : R * 0.45f;
+    px[k] = cx + (int)lroundf(rr * cosf(a));
+    py[k] = cy + (int)lroundf(rr * sinf(a));
+  }
+  for (int k = 0; k < 10; k++) oled.fillTriangle(cx, cy, px[k], py[k], px[(k + 1) % 10], py[(k + 1) % 10], SSD1306_WHITE);
+}
+
+void gambarSpiral(int cx, int cy, int R, float putar) {  // spiral 3,5 putaran, berputar
+  const float total = 7.0f * PI;
+  int px = cx, py = cy;
+  for (float a = 0; a <= total; a += 0.3f) {
+    float r = 1.0f + a * (R - 1.0f) / total;
+    int x = cx + (int)lroundf(r * cosf(a + putar)), y = cy + (int)lroundf(r * sinf(a + putar));
+    if (a > 0) { oled.drawLine(px, py, x, y, SSD1306_WHITE); oled.drawLine(px + 1, py, x + 1, y, SSD1306_WHITE); }
+    px = x; py = y;
+  }
+}
+
+void gambarX(int cx, int cy, int a) {                 // mata X tebal
+  for (int d = -1; d <= 1; d++) {
+    oled.drawLine(cx - a + d, cy - a, cx + a + d, cy + a, SSD1306_WHITE);
+    oled.drawLine(cx + a + d, cy - a, cx - a + d, cy + a, SSD1306_WHITE);
+    oled.drawLine(cx - a, cy - a + d, cx + a, cy + a + d, SSD1306_WHITE);
+    oled.drawLine(cx + a, cy - a + d, cx - a, cy + a + d, SSD1306_WHITE);
+  }
+}
+
+void gambarPutar(int cx, int cy, int R, uint32_t t, int geser) {   // 8 titik berputar seperti loading
+  static const uint8_t ukuran[8] = {3, 3, 2, 2, 1, 1, 0, 0};      // 0 = satu piksel
+  int kepala = (int)((t / 85) % 8) + geser;
+  for (int k = 0; k < 8; k++) {
+    int rank = ((kepala - k) % 8 + 8) % 8;            // 0 = kepala, makin besar makin pudar
+    float a = k * (PI / 4.0f) - PI / 2.0f;
+    int x = cx + (int)lroundf(R * cosf(a)), y = cy + (int)lroundf(R * sinf(a));
+    if (ukuran[rank] == 0) oled.drawPixel(x, y, SSD1306_WHITE);
+    else oled.fillCircle(x, y, ukuran[rank], SSD1306_WHITE);
+  }
+}
+
+void gambarWajah(uint32_t now) {
+  oled.clearDisplay();
+  for (int e = 0; e < 2; e++) {                       // e = 0 mata kiri, 1 mata kanan
+    float h = cur[P_HL + e];
+    int   W  = (int)lroundf(cur[P_WL + e]);
+    int   cx = pusatX(e), cy = pusatY(e);
+
+    switch (bentuk) {                                 // bentuk khusus menggantikan kotak
+      case B_BUSUR:   gambarBusur(cx, cy + 8, W); continue;
+      case B_HATI:    gambarHati(cx, cy, W * 9 / 20); continue;
+      case B_BINTANG: gambarBintang(cx, cy, W * 9 / 20, tEfek / 400.0f); continue;
+      case B_SPIRAL:  gambarSpiral(cx, cy, W * 47 / 100, tEfek / 140.0f); continue;
+      case B_X:       gambarX(cx, cy, W * 7 / 20); continue;
+      case B_PUTAR:   gambarPutar(cx, cy, W * 2 / 5, tEfek, e * 4); continue;
+      default: break;
+    }
+
+    int hh = max(4, (int)lroundf(h * cur[P_BL + e]));
+    int r  = min((int)lroundf(cur[P_R]), hh / 2);
+    int x  = cx - W / 2, y = cy - hh / 2;
+    oled.fillRoundRect(x, y, W, hh, r, SSD1306_WHITE);
+
+    float tl = cur[P_TL + e];                         // kelopak atas miring
+    if (tl > 0.03f || tl < -0.03f) {
+      int d    = (int)lroundf(fabsf(tl) * hh * 0.7f);
+      int xin  = (e == 0) ? x + W - 1 : x;            // sisi dekat hidung
+      int xout = (e == 0) ? x : x + W - 1;
+      if (tl > 0) oled.fillTriangle(xout, y - 1, xin, y - 1, xin, y + d, SSD1306_BLACK);    // marah
+      else        oled.fillTriangle(xin, y - 1, xout, y - 1, xout, y + d, SSD1306_BLACK);   // sedih
+    }
+    float ul = cur[P_UL + e];                         // kelopak bawah naik (pipi)
+    if (ul > 0.03f) {
+      int off = (int)lroundf(ul * hh * 0.8f);
+      oled.fillRoundRect(x - 1, y + hh - off, W + 2, hh, r, SSD1306_BLACK);
+    }
+  }
+
+  if (fase == F_TIDUR && cur[P_BL] < 0.25f && sudah(now, tMasukFase + 900)) {   // Z melayang saat mata menutup
+    uint32_t tt = (now / 150) * 150;                  // dikuantisasi: layar tak perlu dikirim tiap frame
+    for (int i = 0; i < 3; i++) {
+      float q = ((tt + i * 900UL) % 2700UL) / 2700.0f;
+      gambarZ(100 + (int)(q * 14), 22 - (int)(q * 20), 5 + (int)(q * 4));
+    }
+  }
+  if (efekAktif >= 0 && EFEK[efekAktif].lapisan) EFEK[efekAktif].lapisan(tEfek);   // hiasan khas efek
+  tampilkanBilaBerubah();
+}
+
+// ---- layar info WiFi / reset (menggantikan wajah sebentar) ----
+void busurWifi(int cx, int cy, int r) {               // busur 90 derajat menghadap atas (lambang WiFi)
+  for (float a = -2.356f; a <= -0.785f; a += 0.035f)
+    oled.drawPixel(cx + (int)lroundf(r * cosf(a)), cy + (int)lroundf(r * sinf(a)), SSD1306_WHITE);
+}
+
+void ikonWifi(int cx, int cy, bool coret) {
+  oled.fillCircle(cx, cy, 2, SSD1306_WHITE);
+  for (int k = 1; k <= 3; k++) { busurWifi(cx, cy, 4 + k * 5); busurWifi(cx, cy, 5 + k * 5); }
+  if (coret) {
+    oled.drawLine(cx - 14, cy - 20, cx + 14, cy + 6, SSD1306_WHITE);
+    oled.drawLine(cx - 14, cy - 19, cx + 14, cy + 7, SSD1306_WHITE);
+  }
+}
+
+bool gambarNotif(uint32_t now) {                      // true = layar sedang menampilkan info, wajah ditunda
+  if (notif == N_TIDAK) return false;
+  if (notif != N_RESET && sudah(now, notifSampai)) { notif = N_TIDAK; hashLayar = 0; return false; }
+  oled.clearDisplay();
+  oled.setTextColor(SSD1306_WHITE);
+  if (notif == N_WIFI_ON) {
+    ikonWifi(112, 22, false);
+    oled.setTextSize(2); oled.setCursor(0, 0); oled.print("WiFi ON");
+    oled.setTextSize(1);
+    oled.setCursor(0, 26); oled.print("Nama : "); oled.print(cfg.ssid);
+    oled.setCursor(0, 37); oled.print("Sandi: "); oled.print(cfg.sandi);
+    oled.setCursor(0, 48); oled.print("Buka : 192.168.4.1");
+  } else if (notif == N_WIFI_OFF) {
+    ikonWifi(36, 44, true);
+    oled.setTextSize(2);
+    oled.setCursor(66, 18); oled.print("WiFi");
+    oled.setCursor(66, 38); oled.print("OFF");
+  } else {                                            // hitung mundur reset
+    oled.setTextSize(2); oled.setCursor(0, 0); oled.print("RESET?");
+    oled.setTextSize(1);
+    oled.setCursor(0, 20); oled.print("Tahan terus = reset");
+    oled.setCursor(0, 30); oled.print("Lepas = batal");
+    oled.setTextSize(4); oled.setCursor(96, 28); oled.print(notifDetik);
+  }
+  tampilkanBilaBerubah();
+  return true;
+}
+
+// ======================= 6. KEDIP ACAK (RNG) =======================
+uint32_t intervalKedip() {
+  float ms = (random(100) < 10) ? rndf(6500, 9500)    // 10%: menatap lama tanpa kedip
+                                : rndf(2200, 5800);   // selebihnya 2,2 - 5,8 detik
+  if (fase == F_NGANTUK) ms = rndf(3000, 6000);
+  return (uint32_t)(ms * SKALA_KEDIP[(int)klem(cfg.frekKedip, 1, 5) - 1]);
+}
+
+void pilihKedip() {
+  int r = random(100);
+  if (fase == F_NGANTUK) {                            // ngantuk: kedip berat dan lambat
+    kdJenis = 2; kdSisa = 1; kdTutup = rnd(260, 420); kdBuka = 350;
+    kdTargetTutup = 0; kdKTutup = .18f; kdKBuka = .15f;
+  } else if (r < 70) {                                // 70% kedip biasa
+    kdJenis = 0; kdSisa = 1; kdTutup = rnd(80, 140); kdBuka = 120;
+    kdTargetTutup = 0; kdKTutup = .5f; kdKBuka = .5f;
+  } else if (r < 85) {                                // 15% kedip ganda
+    kdJenis = 1; kdSisa = 2; kdTutup = rnd(70, 110); kdBuka = rnd(90, 130);
+    kdTargetTutup = 0; kdKTutup = .5f; kdKBuka = .5f;
+  } else if (r < 93) {                                // 8% kedip pelan (seperti kucing)
+    kdJenis = 2; kdSisa = 1; kdTutup = rnd(220, 320); kdBuka = 400;
+    kdTargetTutup = 0; kdKTutup = .2f; kdKBuka = .18f;
+  } else {                                            // 7% kedip setengah
+    kdJenis = 3; kdSisa = 1; kdTutup = rnd(120, 180); kdBuka = 160;
+    kdTargetTutup = .45f; kdKTutup = .4f; kdKBuka = .4f;
+  }
+}
+
+void kontrolKedip(uint32_t now) {
+  if (fase >= F_TIDUR) { kdTahap = 0; return; }
+  switch (kdTahap) {
+    case 0:
+      if (sudah(now, tKedip)) { pilihKedip(); kdTahap = 1; kdWaktu = now; }
+      break;
+    case 1:
+      if (sejak(now, kdWaktu) >= kdTutup) { kdTahap = 2; kdWaktu = now; }
+      break;
+    case 2:
+      if (sejak(now, kdWaktu) >= kdBuka) {
+        if (--kdSisa > 0) { kdTahap = 1; kdWaktu = now; }          // kedip kedua pada kedip ganda
+        else { kdTahap = 0; tKedip = now + intervalKedip(); }
+      }
+      break;
+  }
+}
+
+// ======================= 7. LIRIK ACAK (RNG) =======================
+void kontrolLirik(uint32_t now) {
+  if (fase >= F_TIDUR) { lirikX = 0; lirikY = 0.25f; getarX = getarY = 0; return; }
+  if (sudah(now, tLirik)) {
+    if (fase == F_NGANTUK) {
+      lirikX = rndf(-0.4f, 0.4f); lirikY = rndf(0.15f, 0.45f);
+      tLirik = now + rnd(2500, 5000);
+    } else {
+      int r = random(100);
+      if (r < 30)      { lirikX = rndf(-0.25f, 0.25f); lirikY = rndf(-0.15f, 0.15f); }                // dekat tengah
+      else if (r < 60) { lirikX = (random(2) ? 1 : -1) * rndf(0.5f, 1.0f); lirikY = rndf(-0.2f, 0.2f); } // ke samping
+      else if (r < 75) { lirikX = rndf(-0.6f, 0.6f); lirikY = rndf(-0.5f, -0.3f); }                    // ke atas
+      else if (r < 85) { lirikX = rndf(-0.6f, 0.6f); lirikY = rndf(0.3f, 0.5f); }                      // ke bawah
+      else             { lirikX = rndf(-1.0f, 1.0f); lirikY = rndf(-0.5f, 0.5f); }                     // acak bebas
+      tLirik = now + rnd(1500, 4000);
+    }
+  }
+  if (sudah(now, tGetar)) {                           // getar kecil saat menatap (1 px)
+    getarX = rndf(-0.06f, 0.06f); getarY = rndf(-0.06f, 0.06f);
+    tGetar = now + rnd(350, 1100);
+  }
+}
+// ======================= 8. KATALOG EFEK =======================
+// Setiap efek = fungsi waktu murni: isi target (tgt[]) menurut t (ms sejak mulai).
+// Yang tidak diisi otomatis kembali ke nilai dasar, jadi setelah selesai wajah
+// kembali ke idle normal. "lapisan" = gambar tambahan di atas wajah (boleh nullptr).
+
+// ---- umum ----
+void fxCelingak(uint32_t t) {                         // 2600 ms: celingak-celinguk
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  float x = 0;
+  if (t >= 200 && t < 1100) x = arah; else if (t >= 1100 && t < 2000) x = -arah;
+  tgt[P_GX] = x; tgt[P_GY] = (x != 0) ? -0.1f : 0.0f;
+}
+
+void fxMikir(uint32_t t) {                            // 2400 ms: melirik ke atas, berpikir
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 150 && t < 1900) {
+    tgt[P_GX] = 0.8f * arah; tgt[P_GY] = -0.9f;
+    set2(P_HL, 32);
+    tgt[P_HL + ((efekVar & 1) ? 0 : 1)] = 28;         // mata yang jauh sedikit mengecil
+  }
+}
+
+void fxPenasaran(uint32_t t) {                        // 2800 ms: mata sisi luar membesar
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 2400) return;
+  if (t >= 1300) arah = -arah;                        // setelah itu menoleh ke sisi lain
+  if (t >= 200) {
+    int luar = (arah > 0) ? 1 : 0, dalam = 1 - luar;
+    tgt[P_GX] = 0.8f * arah;
+    tgt[P_HL + luar] = 46; tgt[P_WL + luar] = 36;
+    tgt[P_HL + dalam] = 34; tgt[P_WL + dalam] = 32;
+  }
+}
+
+void fxFokus(uint32_t t) {                            // 2000 ms: menyipit, fokus
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 150 && t < 1700) {
+    set2(P_TL, 0.45f); set2(P_BL, 0.75f);
+    tgt[P_GX] = 0.35f * arah; tgt[P_GY] = -0.05f;
+  }
+}
+
+void fxSinis(uint32_t t) {                            // 2400 ms: lirikan sinis ke samping
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 150 && t < 2100) {
+    set2(P_BL, 0.5f); set2(P_TL, 0.12f);
+    tgt[P_GX] = ((t < 1200) ? 1.0f : -0.6f) * arah; tgt[P_GY] = 0.05f;
+    tgt[P_WL + ((arah > 0) ? 0 : 1)] = 30;            // mata yang dekat sedikit lebih kecil
+  }
+}
+
+void fxMelamun(uint32_t t) {                          // 3600 ms: melamun, menatap kejauhan
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 200 && t < 3300) {
+    set2(P_BL, 0.62f);
+    tgt[P_GX] = (0.55f + 0.2f * sinf(t / 600.0f)) * arah; tgt[P_GY] = -0.55f;
+  }
+}
+void lyMelamun(uint32_t t) {                          // gelembung pikiran bertambah satu per satu
+  if (t < 500 || t >= 3300) return;
+  int n = (int)((t - 500) / 400) + 1; if (n > 3) n = 3;
+  int sx = (efekVar & 1) ? 1 : -1;
+  for (int k = 0; k < n; k++) {
+    int bx = 64 + sx * (36 + k * 8), by = 24 - k * 9;
+    oled.fillCircle(bx, by, 2 + k, SSD1306_BLACK);    // lingkar hitam supaya terlihat di atas mata
+    oled.drawCircle(bx, by, 1 + k, SSD1306_WHITE);
+  }
+}
+
+void bolaPos(uint32_t t, int &bx, int &by) {          // lintasan bola memantul
+  float u = t / 1000.0f;
+  bx = 64 + (int)(54 * sinf(u * 2.1f));
+  by = 56 - (int)(44 * fabsf(sinf(u * 4.2f)));
+}
+void fxBola(uint32_t t) {                             // 3400 ms: mata mengikuti bola
+  int bx, by; bolaPos(t, bx, by);
+  tgt[P_GX] = klem((bx - 64) / 54.0f, -1, 1);
+  tgt[P_GY] = klem((by - 34) / 28.0f, -0.6f, 0.6f);
+}
+void lyBola(uint32_t t) {
+  int bx, by; bolaPos(t, bx, by);
+  oled.fillCircle(bx, by, 5, SSD1306_BLACK);          // lingkar hitam supaya terlihat di atas mata
+  oled.fillCircle(bx, by, 3, SSD1306_WHITE);
+}
+
+void fxKedipCepat(uint32_t t) {                       // 1500 ms: kedip-kedip genit
+  if (t < 1300) {
+    set2(P_BL, ((t % 220) < 100) ? 0.0f : 1.0f); setK2(P_BL, 0.7f);
+    set2(P_UL, 0.25f);
+  }
+}
+
+void fxPutarMata(uint32_t t) {                        // 2200 ms: memutar bola mata
+  if (t >= 250 && t < 2000) {
+    float a = (t - 250) / 1750.0f * 2.0f * PI - PI / 2.0f;
+    tgt[P_GX] = cosf(a); tgt[P_GY] = sinf(a) * 0.9f; set2(P_BL, 0.7f);
+  }
+}
+
+// ---- emosi ----
+void fxSenang(uint32_t t) {                           // 2200 ms: mata ^ ^ sambil bergoyang
+  bentuk = B_BUSUR;
+  float b = sinf(t / 110.0f) * 2.0f;
+  tgt[P_YL] = b; tgt[P_YR] = b;
+}
+
+void fxKaget(uint32_t t) {                            // 1200 ms: mata membesar
+  set2(P_WL, 40); set2(P_HL, (t < 150) ? 48 : 44);
+  set2(P_BL, 1.0f); setK2(P_BL, 0.6f);
+  tgt[P_GX] = 0; tgt[P_GY] = -0.1f;
+}
+void lyKaget(uint32_t t) { if (t < 800) tandaSeru(62, 0); }
+
+void fxCinta(uint32_t t) {                            // 3200 ms: mata hati berdenyut
+  bentuk = B_HATI;
+  set2(P_WL, 34 + 4 * sinf(t / 130.0f));
+  tgt[P_GY] = -0.05f;
+}
+void lyCinta(uint32_t t) {                            // hati kecil melayang naik
+  for (int i = 0; i < 3; i++) {
+    float q = ((t + i * 900UL) % 2700UL) / 2700.0f;
+    int x = (i == 0) ? 6 : (i == 1 ? 60 : 112);
+    miniHati(x + (int)(sinf(q * 9 + i) * 3), 58 - (int)(q * 54), (i == 1) ? 1 : 2);
+  }
+}
+
+void fxBintang(uint32_t t) {                          // 2800 ms: mata bintang berputar
+  bentuk = B_BINTANG;
+  set2(P_WL, 34 + 3 * sinf(t / 100.0f));
+}
+void lyBintang(uint32_t t) {                          // kilau berkedip di sekitar
+  static const int8_t pos[5][2] = {{8, 10}, {118, 12}, {10, 54}, {116, 52}, {64, 6}};
+  for (int i = 0; i < 5; i++) kilau(pos[i][0], pos[i][1], 1 + (int)(segitiga(t / 500.0f + i * 0.27f) * 3));
+}
+
+void fxKetawa(uint32_t t) {                           // 2400 ms: terpingkal-pingkal
+  bentuk = B_BUSUR;
+  float b = -fabsf(sinf(t / 85.0f)) * 3.5f;
+  tgt[P_YL] = b; tgt[P_YR] = b; kk[P_YL] = kk[P_YR] = 0.7f;
+}
+
+void fxMalu(uint32_t t) {                             // 2800 ms: malu-malu
+  if (t >= 150 && t < 2600) {
+    set2(P_WL, 30); set2(P_HL, 32); set2(P_UL, 0.55f); set2(P_BL, 0.8f);
+    tgt[P_GX] = -0.7f + 0.15f * sinf(t / 300.0f); tgt[P_GY] = 0.5f;
+  }
+}
+void lyMalu(uint32_t t) {                             // garis pipi merona
+  if (t < 350 || t >= 2500) return;
+  for (int e = 0; e < 2; e++) garisPipi(pusatX(e), pusatY(e) + 15);
+}
+
+void fxGugup(uint32_t t) {                            // 2600 ms: gugup, mata gelisah
+  if (t >= 150 && t < 2400) {
+    set2(P_WL, 30); set2(P_HL, 32); set2(P_TL, -0.2f);
+    tgt[P_GX] = noise(t / 130 + efekVar) * 0.9f; tgt[P_GY] = noise(t / 130 + efekVar + 50) * 0.3f;
+    kk[P_GX] = kk[P_GY] = 0.6f;
+  }
+}
+void lyGugup(uint32_t t) {                            // keringat dingin menetes
+  if (t < 400 || t >= 2400) return;
+  float q = ((t - 400) % 900) / 900.0f;
+  tetes(104, 8 + (int)(q * 26));
+}
+
+void fxMarah(uint32_t t) {                            // 2400 ms: marah, gemetar menahan
+  set2(P_TL, 0.7f); set2(P_BL, 0.85f); tgt[P_GAP] = 16;
+  if (t >= 200 && t < 2000) {
+    float g = ((t / 45) % 2) ? 2.0f : -2.0f;
+    tgt[P_XL] = g; tgt[P_XR] = g; kk[P_XL] = kk[P_XR] = 0.9f;
+  }
+}
+void lyMarah(uint32_t t) { if (t >= 150 && t < 2100 && ((t / 220) % 2 == 0)) tandaMarah(110, 9); }
+
+void fxSedih(uint32_t t) {                            // 3200 ms: sedih, menangis
+  set2(P_TL, -0.6f); set2(P_BL, 0.85f); tgt[P_GY] = 0.45f;
+  if (t % 1000 > 800) { tgt[P_YL] = 1.0f; tgt[P_YR] = 1.0f; }     // sesenggukan
+}
+void lySedih(uint32_t t) {                            // air mata jatuh dari satu mata
+  if (t < 700) return;
+  int e = efekVar & 1;
+  float q = ((t - 700) % 1300) / 1300.0f;
+  int y0 = pusatY(e) + (int)(cur[P_HL + e] * cur[P_BL + e] / 2) - 2;
+  tetes(pusatX(e) + (e == 0 ? -8 : 8), y0 + (int)(q * (60 - y0)));
+}
+
+// ---- lucu / robot ----
+void fxPusing(uint32_t t) {                           // 3200 ms: pusing, mata spiral
+  bentuk = B_SPIRAL;
+  tgt[P_GX] = sinf(t / 350.0f) * 0.5f; tgt[P_GY] = 0.1f * cosf(t / 350.0f);
+  set2(P_WL, 32);
+}
+void lyPusing(uint32_t t) {                           // tiga bintang berputar di atas kepala
+  for (int i = 0; i < 3; i++) {
+    float a = t / 260.0f + i * 2.0944f;
+    kilau(64 + (int)(30 * cosf(a)), 6 + (int)(3 * sinf(a)), 2);
+  }
+}
+
+void fxMati(uint32_t t) {                             // 2000 ms: mata X lalu hidup lagi  if (t < 1500) {
+    bentuk = B_X;
+    float g = (t < 400) ? (((t / 40) % 2) ? 2.0f : -2.0f) : 0.0f;
+    tgt[P_XL] = g; tgt[P_XR] = g; kk[P_XL] = kk[P_XR] = 0.9f;
+  } else if (t < 1800) {
+    set2(P_WL, 38); set2(P_HL, 42); setK2(P_BL, 0.6f);
+  }
+}
+
+void fxGlitch(uint32_t t) {                           // 1600 ms: gangguan sinyal
+  float n1 = noise(t / 40 + efekVar), n2 = noise(t / 40 + efekVar + 99);
+  tgt[P_XL] = n1 * 4; tgt[P_XR] = n2 * 4; kk[P_XL] = kk[P_XR] = 0.9f;
+  tgt[P_HL] = 38 + n2 * 6; tgt[P_HR] = 38 + n1 * 6; kk[P_HL] = kk[P_HR] = 0.9f;
+  if ((t / 80) % 5 == 3) { set2(P_BL, 0.15f); setK2(P_BL, 0.9f); }
+}
+void lyGlitch(uint32_t t) {                           // geser baris layar secara acak
+  (void)t;
+  uint8_t *b = oled.getBuffer();
+  for (int p = 0; p < 8; p++) {
+    if (random(100) >= 40) continue;
+    int dx = rnd(-12, 12);
+    uint8_t *row = b + p * 128;
+    if (dx > 0)      { memmove(row + dx, row, 128 - dx); memset(row, 0, dx); }
+    else if (dx < 0) { memmove(row, row - dx, 128 + dx); memset(row + 128 + dx, 0, -dx); }
+    if (random(100) < 8) for (int x = 0; x < 128; x++) row[x] ^= 0xFF;
+  }
+}
+
+void fxBersin(uint32_t t) {                           // 2600 ms: ah... ah... hachoo!
+  if (t < 900) {
+    tgt[P_GY] = -0.5f; set2(P_BL, 0.7f + 0.3f * (t / 900.0f));
+    float g = ((t / 90) % 2) ? 0.8f : -0.8f; tgt[P_XL] = g; tgt[P_XR] = g;
+  } else if (t < 1900) {
+    set2(P_BL, 0.05f); setK2(P_BL, 0.8f); tgt[P_GY] = 0.9f;
+  }
+}
+void lyBersin(uint32_t t) {                           // percikan keluar
+  if (t < 900 || t >= 1700) return;
+  float k = (t - 900) / 800.0f;
+  for (int i = 0; i < 9; i++) {
+    float a = PI / 2.0f + noise(i * 31 + 7) * 1.2f;
+    float v = 20 + 25 * fabsf(noise(i * 13 + 3));
+    oled.fillRect(64 + (int)(cosf(a) * v * k * 1.6f), 40 + (int)(sinf(a) * v * k), 2, 2, SSD1306_WHITE);
+  }
+}
+
+void fxMenguap(uint32_t t) {                          // 3200 ms: menguap
+  float b;
+  if (t < 1000)      b = 0.6f - 0.55f * (t / 1000.0f);
+  else if (t < 2200) b = 0.05f;
+  else               b = 0.05f + (t - 2200) / 1000.0f * 0.95f;
+  set2(P_BL, klem(b, 0.05f, 1.0f)); setK2(P_BL, 0.5f);
+  tgt[P_GY] = -0.2f;
+  if (t >= 1000 && t < 2200) { float g = ((t / 70) % 2) ? 0.6f : -0.6f; tgt[P_XL] = g; tgt[P_XR] = g; }
+}
+void lyMenguap(uint32_t t) {                          // mulut ternganga lalu menutup
+  float q = 0;
+  if (t >= 500 && t < 1300)       q = (t - 500) / 800.0f;
+  else if (t >= 1300 && t < 1900) q = 1.0f;
+  else if (t >= 1900 && t < 2600) q = 1.0f - (t - 1900) / 700.0f;
+  if (q <= 0) return;
+  int h = 3 + (int)(q * 13);
+  oled.fillRoundRect(55, 62 - h, 18, h, h / 2, SSD1306_WHITE);
+}
+
+void fxNgumpet(uint32_t t) {                          // 3600 ms: petak umpet
+  float oy = 52, gx = 0;
+  if (t < 500)        oy = 52;
+  else if (t < 1100)  oy = 20;                        // mengintip dari bawah layar
+  else if (t < 1900)  { oy = 20; gx = (t < 1500) ? -1.0f : 1.0f; }
+  else if (t < 2500)  oy = 52;                        // sembunyi lagi
+  else if (t < 3300)  { oy = 0; bentuk = B_BUSUR; }   // muncul: "baa!"
+  else                oy = 0;
+  tgt[P_YL] = oy; tgt[P_YR] = oy; tgt[P_GX] = gx;
+  kk[P_YL] = kk[P_YR] = 0.3f;
+}
+
+void fxLoading(uint32_t t) {                          // 2600 ms: mata jadi indikator loading
+  (void)t;
+  bentuk = B_PUTAR;
+  set2(P_WL, 34);
+}
+
+float scanX(uint32_t t) { return 6 + segitiga(t / 1500.0f) * 116; }
+void fxScan(uint32_t t) {                             // 3000 ms: memindai, mata mengikuti garis
+  set2(P_BL, 0.2f);
+  tgt[P_GX] = klem((scanX(t) - 64) / 50.0f, -1, 1); tgt[P_GY] = 0;
+}
+void lyScan(uint32_t t) {
+  int x = (int)scanX(t);
+  oled.drawFastVLine(x, 0, 64, SSD1306_WHITE); oled.drawFastVLine(x + 1, 0, 64, SSD1306_WHITE);
+  oled.drawFastHLine(x - 4, 0, 10, SSD1306_WHITE); oled.drawFastHLine(x - 4, 63, 10, SSD1306_WHITE);
+}
+
+void fxKedipSebelah(uint32_t t) {                     // 1400 ms: kedip sebelah mata
+  int m = efekVar & 1;                                // 0 = kiri berkedip, 1 = kanan
+  if (t >= 200 && t < 1000) {
+    tgt[P_BL + m] = 0.05f; kk[P_BL + m] = 0.6f;
+    tgt[P_UL + (1 - m)] = 0.4f;                       // mata satunya ikut tersenyum
+  }
+}
+void lyKedipSebelah(uint32_t t) {
+  if (t >= 250 && t < 1100) {
+    int m = efekVar & 1;
+    kilau(pusatX(m) + (m ? 24 : -24), 9, 2 + (int)(segitiga(t / 300.0f) * 2));
+  }
+}
+
+// ---- khusus fase ngantuk / tidur ----
+void fxTerkantuk(uint32_t t) {                        // 2400 ms: terkantuk-kantuk lalu tersentak
+  if (t < 900) {
+    set2(P_BL, 0.1f); setK2(P_BL, 0.12f); tgt[P_GY] = 0.6f;
+  } else if (t < 1300) {
+    set2(P_BL, 1.0f); setK2(P_BL, 0.6f); tgt[P_GY] = -0.3f;
+    set2(P_WL, 38); set2(P_HL, 42);
+  }
+}
+
+void fxTersentak(uint32_t t) {                        // 900 ms (saat tidur): terkejut sebentar
+  if (t < 450) { set2(P_BL, 0.55f); setK2(P_BL, 0.5f); tgt[P_GY] = -0.1f; }
+}
+
+void fxMengintip(uint32_t t) {                        // 2600 ms (saat tidur): mengintip celah kecil
+  float arah = (efekVar & 1) ? 1.0f : -1.0f;
+  if (t >= 300 && t < 2000) {
+    set2(P_BL, 0.3f); setK2(P_BL, 0.25f);
+    tgt[P_GX] = (t < 1100) ? 0.7f * arah : -0.7f * arah; tgt[P_GY] = 0.1f;
+  }
+}
+
+void fxMimpi(uint32_t t) {                            // 2000 ms (saat tidur): mimpi indah
+  if (t >= 200 && t < 1700) bentuk = B_BUSUR;
+}
+
+//  kode            nama                kategori  ms   bobot {aktif,ngantuk,tidur}  flags    langkah          lapisan
+const DefEfek EFEK[] = {
+  { "celingak",     "Celingak-celinguk", K_UMUM,  2600, {8, 0, 0}, F_KEDIP, fxCelingak,     nullptr },
+  { "mikir",        "Berpikir",          K_UMUM,  2400, {6, 0, 0}, F_KEDIP, fxMikir,        nullptr },
+  { "penasaran",    "Penasaran",         K_UMUM,  2800, {6, 0, 0}, F_KEDIP, fxPenasaran,    nullptr },
+  { "fokus",        "Menyipit fokus",    K_UMUM,  2000, {4, 0, 0}, 0,       fxFokus,        nullptr },
+  { "sinis",        "Lirikan sinis",     K_UMUM,  2400, {4, 0, 0}, 0,       fxSinis,        nullptr },
+  { "melamun",      "Melamun",           K_UMUM,  3600, {4, 0, 0}, F_KEDIP, fxMelamun,      lyMelamun },
+  { "bola",         "Ikuti bola",        K_UMUM,  3400, {3, 0, 0}, 0,       fxBola,         lyBola },
+  { "kedipcepat",   "Kedip-kedip",       K_UMUM,  1500, {4, 0, 0}, 0,       fxKedipCepat,   nullptr },
+  { "putarmata",    "Putar mata",        K_UMUM,  2200, {3, 0, 0}, 0,       fxPutarMata,    nullptr },
+  { "senang",       "Senang",            K_EMOSI, 2200, {5, 0, 0}, 0,       fxSenang,       nullptr },
+  { "kaget",        "Kaget",             K_EMOSI, 1200, {2, 0, 0}, 0,       fxKaget,        lyKaget },
+  { "cinta",        "Mata hati",         K_EMOSI, 3200, {3, 0, 0}, 0,       fxCinta,        lyCinta },
+  { "bintang",      "Mata bintang",      K_EMOSI, 2800, {3, 0, 0}, 0,       fxBintang,      lyBintang },
+  { "ketawa",       "Ketawa",            K_EMOSI, 2400, {4, 0, 0}, 0,       fxKetawa,       nullptr },
+  { "malu",         "Malu-malu",         K_EMOSI, 2800, {3, 0, 0}, 0,       fxMalu,         lyMalu },
+  { "gugup",        "Gugup",             K_EMOSI, 2600, {2, 0, 0}, 0,       fxGugup,        lyGugup },
+  { "marah",        "Marah",             K_EMOSI, 2400, {2, 0, 0}, 0,       fxMarah,        lyMarah },
+  { "sedih",        "Sedih",             K_EMOSI, 3200, {2, 0, 0}, 0,       fxSedih,        lySedih },
+  { "pusing",       "Pusing",            K_LUCU,  3200, {2, 0, 0}, 0,       fxPusing,       lyPusing },
+  { "mati",         "Mata X",            K_LUCU,  2000, {2, 0, 0}, 0,       fxMati,         nullptr },
+  { "glitch",       "Glitch",            K_LUCU,  1600, {3, 0, 0}, 0,       fxGlitch,       lyGlitch },
+  { "bersin",       "Bersin",            K_LUCU,  2600, {2, 0, 0}, 0,       fxBersin,       lyBersin },
+  { "menguap",      "Menguap",           K_LUCU,  3200, {3, 5, 0}, 0,       fxMenguap,      lyMenguap },
+  { "ngumpet",      "Petak umpet",       K_LUCU,  3600, {3, 0, 0}, 0,       fxNgumpet,      nullptr },
+  { "loading",      "Loading",           K_LUCU,  2600, {3, 0, 0}, 0,       fxLoading,      nullptr },
+  { "scan",         "Memindai",          K_LUCU,  3000, {3, 0, 0}, 0,       fxScan,         lyScan },
+  { "kedipsebelah", "Kedip sebelah",     K_LUCU,  1400, {4, 0, 0}, 0,       fxKedipSebelah, lyKedipSebelah },
+  { "terkantuk",    "Terkantuk-kantuk",  K_TIDUR, 2400, {0, 6, 0}, 0,       fxTerkantuk,    nullptr },
+  { "tersentak",    "Tersentak",         K_TIDUR,  900, {0, 0, 4}, 0,       fxTersentak,    nullptr },
+  { "mengintip",    "Mengintip",         K_TIDUR, 2600, {0, 0, 4}, 0,       fxMengintip,    nullptr },
+  { "mimpi",        "Mimpi indah",       K_TIDUR, 2000, {0, 0, 4}, 0,       fxMimpi,        nullptr },
+};
+const int JUMLAH_EFEK = sizeof(EFEK) / sizeof(EFEK[0]);
+static_assert(sizeof(EFEK) / sizeof(EFEK[0]) <= 31, "Maksimal 31 efek (pilihan idle disimpan sebagai 31 bit)");
+
+int cariEfek(const char *kode) {
+  for (int i = 0; i < JUMLAH_EFEK; i++) if (strcmp(EFEK[i].kode, kode) == 0) return i;
+  return -1;
+}
+
+// ======================= 9. PELARI EFEK + SUTRADARA IDLE =======================
+void jadwalAksi(uint32_t now) {
+  if (fase == F_TIDUR)        tAksi = now + rnd(15000, 40000);
+  else if (fase == F_NGANTUK) tAksi = now + rnd(8000, 16000);
+  else tAksi = now + (uint32_t)(rnd(6000, 14000) * SKALA_AKSI[(int)klem(cfg.aktivitas, 1, 5) - 1]);
+}
+
+void mulaiEfekSegera(int i) {                         // memutus efek yang sedang jalan
+  if (i < 0 || i >= JUMLAH_EFEK) return;
+  efekAktif = i; efekTerakhir = i; efekMulai = kini;
+  efekVar = (uint8_t)random(256);
+  efekAcak = false;
+  kdTahap = 0;
+}
+
+void antrikanEfek(int i) {                            // efek berikutnya menunggu yang sekarang selesai
+  if (i < 0 || i >= JUMLAH_EFEK) return;
+  if (efekAktif < 0) { mulaiEfekSegera(i); return; }
+  if (nAntri < 4) antrian[nAntri++] = i;
+}
+
+void selesaiEfek(uint32_t now) {
+  efekAktif = -1;
+  kdTahap = 0; tKedip = now + rnd(500, 1500);  tLirik = now + rnd(600, 1400);
+  jadwalAksi(now);
+  if (nAntri > 0) {                                   // ada antrian (mis. dari HP)
+    int i = antrian[0];
+    for (int k = 1; k < nAntri; k++) antrian[k - 1] = antrian[k];
+    nAntri--;
+    mulaiEfekSegera(i);
+  }
+}
+
+bool efekBoleh(int i) { return ((cfg.maskIdle >> i) & 1u) != 0; }   // pilihan dari HP: boleh muncul sendiri?
+
+int undiEfek(bool abaikanTerakhir) {
+  int f = (fase == F_AKTIF) ? 0 : (fase == F_NGANTUK ? 1 : 2);
+  int total = 0;
+  for (int i = 0; i < JUMLAH_EFEK; i++) if (efekBoleh(i) && !(abaikanTerakhir && i == efekTerakhir)) total += EFEK[i].bobot[f];
+  if (total <= 0) return -1;
+  int r = random(total);
+  for (int i = 0; i < JUMLAH_EFEK; i++) {
+    if (!efekBoleh(i) || (abaikanTerakhir && i == efekTerakhir)) continue;
+    int b = EFEK[i].bobot[f];
+    if (r < b) return i;
+    r -= b;
+  }
+  return -1;
+}
+
+void kontrolAksiIdle(uint32_t now) {
+  if (fase == F_LAYAR_MATI || !sudah(now, tAksi)) return;
+  int i = undiEfek(true);                             // utamakan yang beda dari efek sebelumnya
+  if (i < 0) i = undiEfek(false);
+  if (i >= 0) { mulaiEfekSegera(i); efekAcak = true; } else jadwalAksi(now);
+}
+
+// ======================= 10. SIKLUS ENERGI =======================
+void masukFase(Fase f) {
+  uint32_t now = kini;
+  fase = f; tMasukFase = now;
+  efekAktif = -1; nAntri = 0;
+  kdTahap = 0; tKedip = now + rnd(800, 2000); tLirik = now + 500;
+  if (f == F_LAYAR_MATI) {
+    oled.ssd1306_command(SSD1306_DISPLAYOFF);
+  } else {
+    oled.ssd1306_command(SSD1306_DISPLAYON);
+    aturKecerahan(kecerahanFase());
+    hashLayar = 0;
+  }
+  jadwalAksi(now);
+}
+
+void bangun() {                                       // bangun kaget, seperti referensi
+  masukFase(F_AKTIF);
+  mulaiEfekSegera(idxKaget);
+}
+
+void interaksi() {                                    // ada yang menyentuh / memerintah robot
+  tAktif = kini;
+  if (fase != F_AKTIF) bangun();
+}
+
+void cekFase(uint32_t now) {
+  if (fase == F_TIDUR && cfg.layarMatiDetik && sejak(now, tMasukFase) > cfg.layarMatiDetik * 1000UL) { masukFase(F_LAYAR_MATI); return; }
+  if (cfg.ngantukDetik == 0) return;                  // 0 = tidak pernah ngantuk/tidur sendiri
+  uint32_t sepi = sejak(now, tAktif);
+  if (fase == F_AKTIF && sepi > cfg.ngantukDetik * 1000UL) masukFase(F_NGANTUK);
+  else if (fase == F_NGANTUK && sepi > cfg.tidurDetik * 1000UL) masukFase(F_TIDUR);
+}
+
+// ======================= 11. PENGATURAN TERSIMPAN (NVS) =======================
+// Disimpan di memori flash ESP32 (Preferences), jadi tetap ada setelah dimatikan.
+Preferences prefs;
+bool     cfgKotor = false;
+uint32_t tCfgKotor = 0;
+
+int klemInt(long v, long a, long b) { return (int)(v < a ? a : (v > b ? b : v)); }
+
+bool teksValid(const char *s, size_t minLen, size_t maxLen) {   // ASCII biasa, tanpa " dan \ (aman untuk JSON)
+  size_t n = strlen(s);
+  if (n < minLen || n > maxLen) return false;
+  for (size_t i = 0; i < n; i++) if (s[i] < 32 || s[i] > 126 || s[i] == '"' || s[i] == '\\') return false;
+  return true;
+}
+
+void siapkanSsid() {                                  // nama WiFi bawaan unik per perangkat
+  if (teksValid(cfg.ssid, 1, 14)) return;
+  uint64_t mac = ESP.getEfuseMac();
+  snprintf(cfg.ssid, sizeof cfg.ssid, "Mochi-%02X%02X", (unsigned)((mac >> 32) & 0xFF), (unsigned)((mac >> 40) & 0xFF));
+}
+
+void rapikanPengaturan() {                            // pastikan semua nilai berada di rentang aman
+  cfg.kecerahan    = klemInt(cfg.kecerahan, 5, 255);
+  cfg.aktivitas    = klemInt(cfg.aktivitas, 1, 5);
+  cfg.frekKedip    = klemInt(cfg.frekKedip, 1, 5);
+  cfg.ngantukDetik = klemInt(cfg.ngantukDetik, 0, 7200);
+  cfg.tidurDetik   = klemInt(cfg.tidurDetik, 10, 7200);
+  if (cfg.ngantukDetik && cfg.tidurDetik <= cfg.ngantukDetik) cfg.tidurDetik = cfg.ngantukDetik + 30;
+  cfg.layarMatiDetik = klemInt(cfg.layarMatiDetik, 0, 7200);
+  cfg.wifiMenit    = klemInt(cfg.wifiMenit, 0, 240);
+  cfg.maskIdle    &= 0x7FFFFFFFu;
+  if (!teksValid(cfg.sandi, 8, 14)) snprintf(cfg.sandi, sizeof cfg.sandi, "mochi1234");
+  siapkanSsid();
+}
+
+void muatPengaturan() {
+  prefs.begin("mochi", false);
+  cfg.kecerahan      = prefs.getUChar("kec", cfg.kecerahan);
+  cfg.aktivitas      = prefs.getUChar("akt", cfg.aktivitas);
+  cfg.frekKedip      = prefs.getUChar("kdp", cfg.frekKedip);
+  cfg.ngantukDetik   = prefs.getUShort("ngt", cfg.ngantukDetik);
+  cfg.tidurDetik     = prefs.getUShort("tdr", cfg.tidurDetik);
+  cfg.layarMatiDetik = prefs.getUShort("lym", cfg.layarMatiDetik);
+  cfg.putarLayar     = prefs.getBool("put", cfg.putarLayar);
+  cfg.wifiAwal       = prefs.getBool("wfa", cfg.wifiAwal);
+  cfg.wifiMenit      = prefs.getUChar("wfm", cfg.wifiMenit);
+  cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
+  cfg.maskIdle       = prefs.getUInt("idl", cfg.maskIdle);
+  String s = prefs.getString("ssid", "");
+  String p = prefs.getString("sandi", "");
+  snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
+  if (p.length()) snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+  rapikanPengaturan();
+}
+
+void simpanPengaturan() {
+  prefs.putUChar("kec", cfg.kecerahan);  prefs.putUChar("akt", cfg.aktivitas);  prefs.putUChar("kdp", cfg.frekKedip);
+  prefs.putUShort("ngt", cfg.ngantukDetik); prefs.putUShort("tdr", cfg.tidurDetik); prefs.putUShort("lym", cfg.layarMatiDetik);
+  prefs.putBool("put", cfg.putarLayar);  prefs.putBool("wfa", cfg.wifiAwal);  prefs.putUChar("wfm", cfg.wifiMenit);
+  prefs.putBool("led", cfg.ledWifi);     prefs.putUInt("idl", cfg.maskIdle);
+  prefs.putString("ssid", cfg.ssid);     prefs.putString("sandi", cfg.sandi);
+  cfgKotor = false;
+}
+
+void tandaiKotor() { cfgKotor = true; tCfgKotor = kini; }   // disimpan ke flash 1,5 dtk kemudian (hemat tulis)
+
+void ledWifiTerapkan() { digitalWrite(PIN_LED, (cfg.ledWifi && wifiAktif) ? LOW : HIGH); }
+
+void terapkanPengaturan() {                           // berlaku langsung tanpa restart
+  rapikanPengaturan();
+  oled.setRotation(cfg.putarLayar ? 2 : 0);
+  hashLayar = 0;
+  aturKecerahan(kecerahanFase());
+  ledWifiTerapkan();
+}
+
+// ======================= 12. WIFI + SERVER WEB =======================
+// Robot membuat WiFi sendiri (access point). iPhone sambung ke WiFi itu lalu membuka
+// http://192.168.4.1 di Safari. WiFi mati otomatis supaya baterai awet.
+extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di paling bawah file
+
+WebServer server(80);
+const IPAddress IP_AP(192, 168, 4, 1);
+const char VERSI[] = "2.0-dual";
+uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
+uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
+
+struct Buf {                                          // penulis teks ke buffer tetap (tanpa String)
+  char *d; size_t cap, len;
+  Buf(char *p, size_t c) : d(p), cap(c), len(0) { d[0] = 0; }
+  __attribute__((format(printf, 2, 3))) void f(const char *fmt, ...) {
+    if (len + 1 >= cap) return;
+    va_list ap; va_start(ap, fmt);
+    int n = vsnprintf(d + len, cap - len, fmt, ap);
+    va_end(ap);
+    if (n > 0) len = (len + (size_t)n < cap) ? len + (size_t)n : cap - 1;
+  }
+  void aman(const char *s) {                          // teks untuk JSON: lewati " \ dan karakter kontrol
+    for (; *s && len + 1 < cap; s++) if (*s >= 32 && *s <= 126 && *s != '"' && *s != '\\') { d[len++] = *s; d[len] = 0; }
+  }
+};
+
+void sentuhWifi() { tWifiAktivitas = kini; }          // ada aktivitas: tunda WiFi mati otomatis
+
+void tutupNotif() {                                   // halaman dibuka / ada perintah: layar info WiFi tidak perlu lagi
+  if (notif == N_WIFI_ON || notif == N_WIFI_OFF) { notifSampai = kini; hashLayar = 0; }
+}
+
+void kirimJson(const char *s) {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", s);
+}
+
+void galatJson(int kode, const char *pesan) {
+  char b[80]; snprintf(b, sizeof b, "{\"ok\":false,\"galat\":\"%s\"}", pesan);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(kode, "application/json", b);
+}
+
+void hNavigasi() {
+  sentuhWifi();
+  String state = server.hasArg("state") ? server.arg("state") : String("enroute");
+  salinTeksAscii(navState, sizeof(navState), state);
+  if (state == "stopped") {
+    navAktif = false;
+    navJarak = 0;
+    navJalan[0] = 0;
+    navInstruksi[0] = 0;
+  } else {
+    navAktif = true;
+    String arah = server.hasArg("maneuver") ? server.arg("maneuver") : String("straight");
+    String jalan = server.hasArg("road") ? server.arg("road") : String("");    String instruksi = server.hasArg("instruction") ? server.arg("instruction") : String("");
+    salinTeksAscii(navArah, sizeof(navArah), arah);
+    salinTeksAscii(navJalan, sizeof(navJalan), jalan);
+    salinTeksAscii(navInstruksi, sizeof(navInstruksi), instruksi);
+    long d = server.hasArg("distance") ? server.arg("distance").toInt() : 0;
+    navJarak = (uint16_t)klemInt(d, 0, 65535);
+  }
+  renderTftNavigasi();
+  kirimJson("{\"ok\":true}");
+}
+
+// ---- tampilan dan data ----
+void hRoot() {
+  sentuhWifi();
+  tutupNotif();
+  server.sendHeader("Cache-Control", "no-cache");
+  server.send_P(200, "text/html; charset=utf-8", HALAMAN);
+}
+
+void hInfo() {                                        // status ringkas, dipanggil halaman tiap 2 detik
+  sentuhWifi();
+  long sisa = -1;
+  if (cfg.wifiMenit) {
+    long total = cfg.wifiMenit * 60L, lewat = (long)(sejak(kini, tWifiAktivitas) / 1000);
+    sisa = total > lewat ? total - lewat : 0;
+  }
+  char b[420]; Buf j(b, sizeof b);
+  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"tft\":%d,\"nav\":%d,\"ssid\":\"",
+      VERSI, (int)fase, efekAktif >= 0 ? EFEK[efekAktif].kode : "", nAntri, sisa, (int)WiFi.softAPgetStationNum(), tftSiap ? 1 : 0, navAktif ? 1 : 0);
+  j.aman(cfg.ssid); j.f("\"}");
+  kirimJson(b);
+}
+
+void hDaftarEfek() {                                  // katalog efek untuk tombol di halaman
+  sentuhWifi();
+  static char b[3200]; Buf j(b, sizeof b);
+  j.f("[");
+  for (int i = 0; i < JUMLAH_EFEK; i++)
+    j.f("%s{\"i\":%d,\"k\":\"%s\",\"n\":\"%s\",\"c\":%d}", i ? "," : "", i, EFEK[i].kode, EFEK[i].nama, (int)EFEK[i].kat);
+  j.f("]");
+  kirimJson(b);
+}
+
+void kirimPengaturan() {
+  char b[420]; Buf j(b, sizeof b);
+  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"idl\":%lu,\"ssid\":\"",
+      cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
+      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0, (unsigned long)cfg.maskIdle);
+  j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
+  kirimJson(b);
+}
+
+void hAmbilPengaturan() { sentuhWifi(); kirimPengaturan(); }
+
+bool ambilInt(const char *nama, long &v) {
+  if (!server.hasArg(nama)) return false;
+  v = server.arg(nama).toInt();
+  return true;
+}
+
+void hSetPengaturan() {                               // terima sebagian atau semua pengaturan
+  sentuhWifi();
+  String s = server.hasArg("ssid") ? server.arg("ssid") : String(cfg.ssid);
+  String p = server.hasArg("sandi") ? server.arg("sandi") : String(cfg.sandi);
+  if (!teksValid(s.c_str(), 1, 14)) { galatJson(400, "ssid"); return; }       // periksa dulu, sebelum ada yang diubah
+  if (!teksValid(p.c_str(), 8, 14)) { galatJson(400, "sandi"); return; }
+  long v;
+  if (ambilInt("kec", v)) cfg.kecerahan = klemInt(v, 5, 255);
+  if (ambilInt("akt", v)) cfg.aktivitas = klemInt(v, 1, 5);
+  if (ambilInt("kdp", v)) cfg.frekKedip = klemInt(v, 1, 5);
+  if (ambilInt("ngt", v)) cfg.ngantukDetik = klemInt(v, 0, 7200);
+  if (ambilInt("tdr", v)) cfg.tidurDetik = klemInt(v, 10, 7200);
+  if (ambilInt("lym", v)) cfg.layarMatiDetik = klemInt(v, 0, 7200);
+  if (ambilInt("put", v)) cfg.putarLayar = (v != 0);
+  if (ambilInt("wfa", v)) cfg.wifiAwal = (v != 0);
+  if (ambilInt("wfm", v)) cfg.wifiMenit = klemInt(v, 0, 240);
+  if (ambilInt("led", v)) cfg.ledWifi = (v != 0);
+  if (server.hasArg("idl")) cfg.maskIdle = (uint32_t)strtoul(server.arg("idl").c_str(), nullptr, 10);
+  snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
+  snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+  terapkanPengaturan();
+  tandaiKotor();
+  kirimPengaturan();
+}
+
+// ---- perintah ----
+int acakEfekBebas() {                                 // efek acak dari semua efek aktif, abaikan pilihan idle
+  int n = 0;
+  for (int i = 0; i < JUMLAH_EFEK; i++) if (EFEK[i].kat != K_TIDUR && i != efekTerakhir) n++;
+  if (n == 0) return -1;
+  int r = random(n);
+  for (int i = 0; i < JUMLAH_EFEK; i++) {
+    if (EFEK[i].kat == K_TIDUR || i == efekTerakhir) continue;
+    if (r-- == 0) return i;
+  }
+  return -1;
+}
+
+void perintahMain(int i) {                            // dari HP: efek langsung main, lalu kembali ke idle
+  tutupNotif();
+  interaksi();                                        // membangunkan bila sedang ngantuk/tidur
+  if (efekAktif < 0 || efekAcak) { mulaiEfekSegera(i); efekAcak = false; }   // memotong efek acak idle
+  else antrikanEfek(i);                               // efek dari HP sebelumnya diselesaikan dulu
+}
+
+void hMain() {
+  sentuhWifi();
+  int i = -1;
+  if (server.hasArg("k")) i = cariEfek(server.arg("k").c_str());
+  else if (server.hasArg("i")) i = (int)server.arg("i").toInt();
+  if (i < 0 || i >= JUMLAH_EFEK || EFEK[i].kat == K_TIDUR) { galatJson(400, "efek"); return; }
+  perintahMain(i);
+  char b[80]; snprintf(b, sizeof b, "{\"ok\":true,\"efek\":\"%s\"}", EFEK[i].kode);
+  kirimJson(b);
+}
+
+void hAksi() {
+  sentuhWifi();
+  tutupNotif();
+  String a = server.arg("a");
+  if (a == "acak") perintahMain(acakEfekBebas());
+  else if (a == "bangun") { if (fase != F_AKTIF) { tAktif = kini; bangun(); } else perintahMain(idxKaget); }
+  else if (a == "ngantuk") { tAktif = kini; masukFase(F_NGANTUK); }
+  else if (a == "tidur") { tAktif = kini; masukFase(F_TIDUR); }
+  else { galatJson(400, "aksi"); return; }
+  kirimJson("{\"ok\":true}");
+}
+
+void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
+  sentuhWifi();
+  String a = server.arg("a");
+  if (a == "mati") aksiTunda = 1;
+  else if (a == "ulang") aksiTunda = 2;
+  else { galatJson(400, "aksi"); return; }
+  tAksiTunda = kini + 700;
+  kirimJson("{\"ok\":true}");
+}
+
+void hReset() {
+  sentuhWifi();
+  if (!(server.arg("a") == "ya")) { galatJson(400, "konfirmasi"); return; }
+  aksiTunda = 3; tAksiTunda = kini + 700;
+  kirimJson("{\"ok\":true}");
+}
+
+void hTidakAda() {
+  sentuhWifi();
+  if (server.uri().startsWith("/api/")) { galatJson(404, "tidak ada"); return; }
+  server.sendHeader("Location", "/");                 // alamat salah: kembali ke halaman utama
+  server.send(302, "text/plain", "");
+}
+
+void siapkanRute() {
+  server.on("/", HTTP_GET, hRoot);
+  server.on("/api/info", HTTP_GET, hInfo);
+  server.on("/api/efek", HTTP_GET, hDaftarEfek);
+  server.on("/api/pengaturan", HTTP_GET, hAmbilPengaturan);
+  server.on("/api/pengaturan", HTTP_POST, hSetPengaturan);
+  server.on("/api/main", HTTP_POST, hMain);
+  server.on("/api/aksi", HTTP_POST, hAksi);
+  server.on("/api/wifi", HTTP_POST, hWifi);
+  server.on("/api/reset", HTTP_POST, hReset);
+  server.on("/api/nav", HTTP_POST, hNavigasi);
+  server.onNotFound(hTidakAda);
+}
+
+// ---- hidup/mati WiFi ----
+void tampilNotif(Notif n, uint32_t ms) { notif = n; notifSampai = kini + ms; hashLayar = 0; }
+
+void wifiNyala(uint32_t now) {
+  if (wifiAktif) return;
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(IP_AP, IP_AP, IPAddress(255, 255, 255, 0));
+  if (!WiFi.softAP(cfg.ssid, cfg.sandi, 1, 0, 3)) {
+    Serial.println("WiFi: softAP gagal");
+    WiFi.mode(WIFI_OFF);
+    return;
+  }
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);                 // SuperMini: daya pancar penuh sering bikin WiFi tidak stabil
+  MDNS.begin("mochi");                                // bonus: http://mochi.local
+  server.begin();
+  wifiAktif = true; tWifiAktivitas = now;
+  ledWifiTerapkan();
+  Serial.printf("WiFi aktif: %s / %s -> http://192.168.4.1\n", cfg.ssid, cfg.sandi);
+}
+
+void wifiMati() {
+  if (!wifiAktif) return;
+  server.stop();
+  MDNS.end();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  wifiAktif = false;
+  ledWifiTerapkan();
+  Serial.println("WiFi mati");
+}
+
+void toggleWifi(uint32_t now) {
+  if (wifiAktif) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
+  else { wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }}
+
+void resetPabrik() {
+  prefs.clear();
+  Serial.println("Reset pengaturan. Restart...");
+  delay(200);
+  ESP.restart();
+}
+
+void loopWifi(uint32_t now) {
+  if (wifiAktif) {
+    server.handleClient();
+    if (cfg.wifiMenit && sejak(now, tWifiAktivitas) > cfg.wifiMenit * 60000UL) {   // ditinggal: hemat baterai
+      wifiMati(); tampilNotif(N_WIFI_OFF, 2000);
+    }
+  }
+  if (aksiTunda && sudah(now, tAksiTunda)) {
+    uint8_t a = aksiTunda; aksiTunda = 0;
+    if (a == 1) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
+    else if (a == 2) { wifiMati(); wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }
+    else if (a == 3) resetPabrik();
+  }
+}
+
+// ======================= 13. SUSUN TARGET + HALUSKAN (tiap frame) =======================
+void susunTarget(uint32_t now, uint8_t fl) {
+  for (int i = 0; i < P_JUMLAH; i++) { tgt[i] = NILAI_DASAR[i]; kk[i] = K_DASAR[i]; }
+  bentuk = B_KOTAK;
+
+  float bd = 1.0f, gyd = 0;                           // posisi istirahat menurut fase
+  if (fase == F_NGANTUK)    { bd = 0.33f; gyd = 0.3f; }
+  else if (fase >= F_TIDUR) { bd = 0;     gyd = 0.25f; }
+  set2(P_BL, bd); tgt[P_GY] = gyd;
+  if (sejak(now, tMasukFase) < 1500) setK2(P_BL, 0.07f);    // ganti fase: mata menutup/membuka pelan
+
+  if ((fl & F_KEDIP) && fase < F_TIDUR) {
+    if (kdTahap == 1)      { set2(P_BL, kdTargetTutup); setK2(P_BL, kdKTutup); }
+    else if (kdTahap == 2) { setK2(P_BL, kdKBuka); }
+  }
+  if (fl & F_LIRIK) {
+    tgt[P_GX] = klem(lirikX + getarX, -1, 1);
+    tgt[P_GY] = klem(lirikY + getarY, -1, 1);
+  }
+  if (efekAktif >= 0) EFEK[efekAktif].langkah(sejak(now, efekMulai));   // efek menimpa yang di atas
+}
+
+void langkahWajah(uint32_t now) {
+  if (efekAktif >= 0 && sejak(now, efekMulai) >= EFEK[efekAktif].durasi) selesaiEfek(now);
+  uint8_t fl = (efekAktif >= 0) ? EFEK[efekAktif].flags : (F_KEDIP | F_LIRIK);
+  if (fl & F_KEDIP) kontrolKedip(now);
+  if (fl & F_LIRIK) kontrolLirik(now);
+  if (efekAktif < 0) kontrolAksiIdle(now);
+  susunTarget(now, fl);
+  for (int i = 0; i < P_JUMLAH; i++) cur[i] += (tgt[i] - cur[i]) * kk[i];
+  tEfek = (efekAktif >= 0) ? sejak(now, efekMulai) : 0;
+}
+
+// ======================= 14. TOMBOL BOOT (pengganti sensor sentuh) =======================
+// ketuk = kaget | tahan > 0,6 dtk = senang | tahan 3 dtk = WiFi hidup/mati | tahan 10 dtk = reset
+void cekTombol(uint32_t now) {
+  static bool stabil = false, mentah = false, abaikan = false, elus = false, sudahWifi = false;
+  static uint32_t tUbah = 0, tTekan = 0;
+  bool s = (digitalRead(PIN_TOMBOL) == LOW);
+  if (s != mentah) { mentah = s; tUbah = now; }
+  if (mentah != stabil && sejak(now, tUbah) >= 20) {  // saring pantulan tombol
+    stabil = mentah;
+    if (stabil) {                                     // baru ditekan
+      tTekan = now; elus = false; abaikan = false; sudahWifi = false;
+      if (notif == N_WIFI_ON || notif == N_WIFI_OFF) { notifSampai = now; abaikan = true; hashLayar = 0; }   // tekan = tutup info
+      if (fase != F_AKTIF) { abaikan = true; interaksi(); }   // bangunkan; lepasannya tidak dihitung ketukan
+      else tAktif = now;
+    } else {                                          // dilepas
+      if (notif == N_RESET) { notif = N_TIDAK; hashLayar = 0; }                         // batal reset
+      else if (!abaikan && !elus && sejak(now, tTekan) < 300) mulaiEfekSegera(idxKaget);   // ketuk
+    }
+  }
+  if (stabil) {
+    tAktif = now;
+    uint32_t lama = sejak(now, tTekan);
+    if (!abaikan && lama > 600 && lama < 3000 && efekAktif != idxSenang) { mulaiEfekSegera(idxSenang); elus = true; }   // dielus
+    if (lama >= 3000 && !sudahWifi) { sudahWifi = true; elus = true; toggleWifi(now); }
+    if (lama >= 10000) resetPabrik();
+    else if (lama >= 7000) { notif = N_RESET; notifDetik = (int)((10000 - lama + 999) / 1000); }
+  }
+}
+
+// ======================= 15. TES LEWAT SERIAL MONITOR =======================
+const char *const NAMA_KAT[4] = {"umum", "emosi", "lucu", "tidur"};
+
+void daftarEfek() {
+  Serial.println("Ketik nomor efek lalu Enter (atau tunggu sebentar). n = ngantuk, t = tidur, b = bangun, w = WiFi, ? = daftar");
+  for (int i = 0; i < JUMLAH_EFEK; i++) Serial.printf("  %2d  %-18s [%s]\n", i, EFEK[i].nama, NAMA_KAT[EFEK[i].kat]);
+}
+
+void cekSerial(uint32_t now) {
+  static int angka = -1;
+  static uint32_t tAngka = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c >= '0' && c <= '9') {                       // kumpulkan angka (boleh 2 digit)
+      angka = (angka < 0 ? 0 : angka * 10) + (c - '0');
+      if (angka > 99) angka = -1;
+      tAngka = now;
+      continue;
+    }
+    if (angka >= 0) { interaksi(); antrikanEfek(angka); angka = -1; }
+    if (c == 'n') masukFase(F_NGANTUK);
+    else if (c == 't') masukFase(F_TIDUR);
+    else if (c == 'b') bangun();
+    else if (c == 'w') toggleWifi(now);
+    else if (c == '?') daftarEfek();
+  }
+  if (angka >= 0 && sejak(now, tAngka) > 400) { interaksi(); antrikanEfek(angka); angka = -1; }   // tanpa Enter pun jalan
+}
+
+// ======================= 16. SETUP + LOOP =======================
+void setup() {
+  if (CPU_MHZ) setCpuFrequencyMhz(CPU_MHZ);           // hemat arus; harus paling awal sebelum WiFi/I2C dipakai
+  Serial.begin(115200);                               // jangan tunggu Serial: robot harus jalan tanpa USB
+  pinMode(PIN_LED, OUTPUT);
+  digitalWrite(PIN_LED, HIGH);                        // LED mati
+  pinMode(PIN_TOMBOL, INPUT_PULLUP);
+
+  muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
+  Wire.begin(PIN_SDA, PIN_SCL);
+  Wire.setClock(400000);
+  if (!mulaiOled()) galatOled();
+  if (cfg.putarLayar) oled.setRotation(2);
+  mulaiTft();
+  randomSeed(esp_random());
+
+  idxKaget = cariEfek("kaget");
+  idxSenang = cariEfek("senang");
+  sapaLayar();
+  aturKecerahan(cfg.kecerahan);
+  siapkanRute();
+
+  kini = millis();
+  uint32_t now = kini;
+  for (int i = 0; i < P_JUMLAH; i++) { cur[i] = NILAI_DASAR[i]; tgt[i] = cur[i]; kk[i] = K_DASAR[i]; }
+  cur[P_BL] = cur[P_BR] = 0;                          // baru menyala: mata membuka pelan
+  tMasukFase = now; tAktif = now;
+  tKedip = now + rnd(1500, 3000); tLirik = now + 800; tGetar = now + 500;
+  jadwalAksi(now);
+  tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
+
+  if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
+  Serial.println("Mochi v2.0 dual display siap. BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset. Ketik ? untuk daftar efek.");
+}
+
+void loop() {
+  static uint32_t tFrame = 0;
+  kini = millis();
+  uint32_t now = kini;
+  cekTombol(now);
+  cekSerial(now);
+  cekFase(now);
+  loopWifi(now);
+  if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
+  if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
+  if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
+  if (now - tFrame >= 33) {                           // ±30 fps, tapi layar hanya dikirim bila berubah
+    tFrame = now;
+    langkahWajah(now);
+    if (fase != F_LAYAR_MATI && !gambarNotif(now)) gambarWajah(now);
+  }
+  delay(1);                                           // beri napas ke sistem (WiFi)
+}
+
+// ======================= 17. HALAMAN KONTROL (HTML) =======================
+// Halaman web yang dikirim ke iPhone: HTML + CSS + JavaScript biasa, boleh diedit.
+// Tombol efek dibuat otomatis dari daftar EFEK di atas (lewat /api/efek).
+const char HALAMAN[] PROGMEM = R"rawliteral(
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mochi">
+<title>Mochi Robot</title>
+<style>
+:root{--bg:#f2f2f7;--k:#fff;--t:#1c1c1e;--r:#6e6e73;--g:#d1d1d6;--b:#eef0f5;--a:#0a84ff;--x:#ff453a}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--k:#1c1c1e;--t:#f5f5f7;--r:#98989f;--g:#48484a;--b:#2c2c2e}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:560px;background:var(--bg);color:var(--t);font:16px/1.4 -apple-system,system-ui,sans-serif;
+ padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+header{display:flex;justify-content:space-between;align-items:center;margin:6px 0 14px}
+h1{font-size:28px;margin:0}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--r);margin:0 0 10px}
+.chip{background:var(--b);border-radius:99px;padding:5px 12px;font-size:13px;color:var(--r)}
+.k{background:var(--k);border-radius:18px;padding:14px;margin-bottom:14px}
+.kecil{font-size:13px;color:var(--r);margin:10px 0 0}
+button{font-family:inherit;touch-action:manipulation}
+.tab{display:flex;background:var(--b);border-radius:12px;padding:3px;margin-bottom:12px}
+.tab button{flex:1;min-height:44px;border:0;background:none;color:var(--r);font-weight:600;font-size:15px;padding:0;border-radius:10px}
+.tab .on{background:var(--k);color:var(--t);box-shadow:0 1px 3px #0003}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.efek{display:flex;align-items:center;gap:10px;min-height:54px;padding:8px 12px;border:2px solid transparent;border-radius:14px;background:var(--b);color:var(--t);font-size:15px;text-align:left}
+.efek.main{border-color:var(--a)}
+.emo{font-size:24px;line-height:1}
+.efek:active,.btn:active,.pil:active{transform:scale(.96)}
+.baris{display:flex;gap:8px;margin-top:10px}
+.btn{flex:1;min-height:46px;border:0;border-radius:12px;background:var(--b);color:var(--t);font-size:15px;font-weight:600;padding:0 8px}
+.btn.bahaya{background:var(--x);color:#fff}
+.pils{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px}
+.pil{min-height:44px;border:0;border-radius:99px;background:var(--b);color:var(--t);font-size:14px;font-weight:600;padding:0 16px}
+label{display:block;margin:14px 0 0;font-size:15px}
+label b{float:right;color:var(--r);font-weight:500}
+input[type=range]{width:100%;height:32px;margin:4px 0 0;accent-color:var(--a)}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sw input{-webkit-appearance:none;appearance:none;width:51px;height:31px;border-radius:99px;background:var(--g);position:relative;margin:0;flex:none;transition:.2s}
+.sw input:checked{background:#30d158}
+.sw input::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:.2s}
+.sw input:checked::after{transform:translateX(20px)}
+input[type=text],select{width:100%;margin-top:6px;padding:11px 12px;font-size:16px;font-family:inherit;color:var(--t);background:var(--k);border:1px solid var(--g);border-radius:12px}
+details{margin-top:14px}
+summary{font-weight:600;font-size:15px;padding:12px 0}
+.kat{font-size:12px;color:var(--r);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.06em}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.c2{min-height:44px;border:1px solid var(--g);border-radius:99px;background:none;color:var(--r);font-size:14px;padding:0 14px}
+.c2.on{background:var(--a);border-color:var(--a);color:#fff}
+.putus{background:var(--x);color:#fff;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+#toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translate(-50%,16px);background:#000d;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<header><h1>Mochi 🍡</h1><span id="status" class="chip">menghubungkan…</span></header>
+<div id="putus" class="putus" hidden>Terputus dari robot. Mencoba lagi…</div>
+<noscript><div class="putus">Halaman ini butuh JavaScript.</div></noscript>
+
+<section class="k">
+  <h2>Mainkan efek</h2>
+  <div class="tab" id="tab"></div>
+  <div class="grid" id="grid"></div>
+  <div class="baris">
+    <button class="btn" id="acak">🎲 Acak</button>
+    <button class="btn" id="bangun">☀️ Bangun</button>
+    <button class="btn" id="tidur">😴 Tidur</button>
+  </div>
+  <p class="kecil">Selesai satu efek, robot kembali ke idle seperti biasa.</p>
+</section>
+
+<section class="k">
+  <h2>Gaya idle</h2>
+  <div class="pils" id="preset"></div>
+  <label>Seberapa sering beraksi <b></b><input type="range" data-k="akt" data-u="/5" min="1" max="5"></label>
+  <label>Seberapa sering berkedip <b></b><input type="range" data-k="kdp" data-u="/5" min="1" max="5"></label>
+  <details><summary>Efek yang boleh muncul sendiri</summary><div id="idl"></div></details>
+</section>
+
+<section class="k">
+  <h2>Layar dan tidur</h2>
+  <label>Kecerahan <b></b><input type="range" data-k="kec" data-u="%" data-d="2.55" min="2" max="100"></label>
+  <label>Ngantuk setelah didiamkan <b></b><input type="range" data-k="ngt" data-m="60" data-u=" menit" data-nol="tidak pernah" min="0" max="30"></label>
+  <label>Tidur setelah didiamkan <b></b><input type="range" data-k="tdr" data-m="60" data-u=" menit" min="1" max="60"></label>
+  <label>Layar mati setelah tidur <b></b><input type="range" data-k="lym" data-m="60" data-u=" menit" data-nol="tidak pernah" min="0" max="60"></label>
+  <label class="sw">Putar layar 180° <input type="checkbox" data-k="put"></label>
+</section>
+
+<section class="k">
+  <h2>WiFi dan daya</h2>
+  <label>WiFi mati otomatis setelah ditinggal
+    <select data-k="wfm"><option value="0">Tidak pernah</option><option value="5">5 menit</option><option value="10">10 menit</option><option value="20">20 menit</option><option value="30">30 menit</option><option value="60">1 jam</option></select></label>
+  <label class="sw">WiFi menyala saat robot dihidupkan <input type="checkbox" data-k="wfa"></label>
+  <label class="sw">LED biru saat WiFi aktif <input type="checkbox" data-k="led"></label>
+  <label>Nama WiFi (1–14 karakter)<input type="text" id="ssid" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+  <label>Kata sandi (8–14 karakter)<input type="text" id="sandi" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+  <div class="baris"><button class="btn" id="simpanwifi">Simpan nama dan sandi</button></div>
+  <div class="baris"><button class="btn" id="ulang">Terapkan sekarang</button><button class="btn" id="mati">Matikan WiFi</button></div>
+  <p class="kecil">Nama dan sandi baru berlaku setelah WiFi dimulai ulang, dan iPhone akan terputus. Tahan tombol BOOT 3 detik untuk menyalakan atau mematikan WiFi. Lupa sandi? Tahan BOOT 10 detik untuk reset.</p>
+  <div class="baris"><button class="btn" id="reset">Reset semua pengaturan</button></div>
+</section>
+<p class="kecil" style="text-align:center">Mochi Robot · <span id="ver"></span> · http://192.168.4.1</p>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const EMO={celingak:'👀',mikir:'🤔',penasaran:'🧐',fokus:'😠',sinis:'😒',melamun:'💭',bola:'🏀',kedipcepat:'😉',putarmata:'🙄',senang:'😊',kaget:'😲',cinta:'😍',bintang:'🤩',ketawa:'😆',malu:'😳',gugup:'😰',marah:'😡',sedih:'😢',pusing:'🌀',mati:'💀',glitch:'👾',bersin:'🤧',menguap:'🥱',ngumpet:'🙈',loading:'⏳',scan:'🔍',kedipsebelah:'😜'};
+const KAT=['Umum','Emosi','Lucu'], FASE=['aktif','ngantuk','tidur','layar mati'];
+const PRESET=[['🌿 Tenang',2,2,[0]],['⚖️ Seimbang',3,3,[0,1,2]],['⚡ Lincah',5,4,[0,1,2]],['🎭 Ekspresif',4,3,[1,2]]];
+let efek=[],cfg={},st={},tab=0,gagal=0;
+
+// Kirim permintaan ke robot. Tanpa data = GET, dengan data = POST (form).
+async function api(url,data){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),4500);
+  try{
+    const o={cache:'no-store',signal:c.signal};
+    if(data){o.method='POST';o.headers={'Content-Type':'application/x-www-form-urlencoded'};o.body=new URLSearchParams(data)}
+    const r=await fetch(url,o);
+    if(!r.ok)throw new Error(r.status);
+    return await r.json();
+  }finally{clearTimeout(t)}
+}
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),1700)}
+
+// ---- mainkan efek ----
+function gambarTab(){
+  const w=$('#tab');w.innerHTML='';
+  KAT.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.className=i==tab?'on':'';
+    b.onclick=()=>{tab=i;gambarTab();gambarGrid()};w.append(b)});
+}
+function gambarGrid(){
+  const g=$('#grid');g.innerHTML='';
+  efek.filter(e=>e.c==tab).forEach(e=>{
+    const b=document.createElement('button');b.className='efek'+(st.efek==e.k?' main':'');b.dataset.k=e.k;
+    b.innerHTML='<span class="emo"></span><span></span>';
+    b.firstChild.textContent=EMO[e.k]||'✨';b.lastChild.textContent=e.n;
+    b.onclick=()=>main(e);g.append(b);
+  });
+}
+function sorot(k){document.querySelectorAll('.efek').forEach(b=>b.classList.toggle('main',b.dataset.k==k))}
+async function main(e){
+  try{await api('/api/main',{k:e.k});toast('Memainkan: '+e.n);sorot(e.k)}catch(_){toast('Gagal mengirim')}
+}
+async function aksi(a,pesan){try{await api('/api/aksi',{a});toast(pesan)}catch(_){toast('Gagal mengirim')}}
+
+// ---- simpan pengaturan (digabung dan ditunda sebentar) ----
+let antri={},tm2;
+function simpan(d){
+  Object.assign(antri,d);clearTimeout(tm2);
+  tm2=setTimeout(async()=>{
+    const kirim=antri;antri={};
+    try{cfg=await api('/api/pengaturan',kirim);isiKontrol();toast('Tersimpan ✓')}catch(_){toast('Gagal menyimpan')}
+  },350);
+}
+function teks(el,v){
+  const m=+el.dataset.m||1,d=+el.dataset.d||1,n=Math.round(v/m/d);
+  return (n==0&&el.dataset.nol)?el.dataset.nol:n+(el.dataset.u||'');
+}
+function isiKontrol(){
+  document.querySelectorAll('[data-k]').forEach(el=>{
+    const k=el.dataset.k,v=cfg[k];if(v===undefined)return;
+    if(el.type=='range'){el.value=v/(+el.dataset.m||1)/(+el.dataset.d||1);el.parentNode.querySelector('b').textContent=teks(el,v)}
+    else if(el.type=='checkbox')el.checked=!!v;else el.value=v;
+  });
+  if(document.activeElement!==$('#ssid'))$('#ssid').value=cfg.ssid||'';
+  if(document.activeElement!==$('#sandi'))$('#sandi').value=cfg.sandi||'';
+  gambarIdle();
+}
+function pasangKontrol(){
+  document.querySelectorAll('[data-k]').forEach(el=>{
+    const k=el.dataset.k;
+    if(el.type=='range'){
+      el.oninput=()=>{el.parentNode.querySelector('b').textContent=teks(el,el.value*(+el.dataset.m||1)*(+el.dataset.d||1))};
+      el.onchange=()=>simpan({[k]:Math.round(el.value*(+el.dataset.m||1)*(+el.dataset.d||1))});
+    }else if(el.type=='checkbox')el.onchange=()=>simpan({[k]:el.checked?1:0});
+    else el.onchange=()=>simpan({[k]:el.value});
+  });
+}
+
+// ---- gaya idle dan pilihan efek ----
+function gambarIdle(){
+  const w=$('#idl');w.innerHTML='';
+  KAT.forEach((n,ki)=>{
+    const h=document.createElement('div');h.className='kat';h.textContent=n;w.append(h);
+    const row=document.createElement('div');row.className='chips';
+    efek.filter(e=>e.c==ki).forEach(e=>{
+      const b=document.createElement('button');b.className='c2'+((cfg.idl>>e.i&1)?' on':'');
+      b.textContent=(EMO[e.k]||'')+' '+e.n;
+      b.onclick=()=>{cfg.idl^=(1<<e.i);b.classList.toggle('on');simpan({idl:cfg.idl})};
+      row.append(b);
+    });
+    w.append(row);
+  });
+}
+function pakaiPreset(p){
+  let m=0;
+  efek.forEach(e=>{if(e.c>2||p[3].includes(e.c))m|=1<<e.i});
+  simpan({akt:p[1],kdp:p[2],idl:m});
+}
+function konfirm(btn,fn){
+  const asli=btn.textContent;let siap=false,tm;
+  btn.onclick=()=>{
+    if(!siap){siap=true;btn.textContent='Ketuk lagi untuk yakin';btn.classList.add('bahaya');
+      tm=setTimeout(()=>{siap=false;btn.textContent=asli;btn.classList.remove('bahaya')},3000);return}
+    clearTimeout(tm);siap=false;btn.textContent=asli;btn.classList.remove('bahaya');fn();
+  };
+}
+
+// ---- status berkala ----
+async function poll(){
+  if(document.hidden)return;
+  try{
+    st=await api('/api/info');gagal=0;$('#putus').hidden=true;
+    $('#status').textContent=FASE[st.fase]||'';$('#ver').textContent='v'+st.v;sorot(st.efek);
+  }catch(_){if(++gagal>=2){$('#putus').hidden=false;$('#status').textContent='terputus'}}
+}
+
+async function mulai(){
+  try{
+    efek=await api('/api/efek');cfg=await api('/api/pengaturan');st=await api('/api/info');
+    gambarTab();gambarGrid();isiKontrol();poll();
+  }catch(_){$('#putus').hidden=false;setTimeout(mulai,2500)}
+}
+PRESET.forEach(p=>{const b=document.createElement('button');b.className='pil';b.textContent=p[0];b.onclick=()=>pakaiPreset(p);$('#preset').append(b)});pasangKontrol();
+$('#acak').onclick=()=>aksi('acak','Efek acak 🎲');
+$('#bangun').onclick=()=>aksi('bangun','Bangun!');
+$('#tidur').onclick=()=>aksi('tidur','Zzz…');
+$('#simpanwifi').onclick=()=>{
+  const s=$('#ssid').value.trim(),p=$('#sandi').value;
+  if(s.length<1||s.length>14||/["\\]/.test(s+p))return toast('Nama 1–14 karakter, tanpa " atau \\');
+  if(p.length<8||p.length>14)return toast('Sandi harus 8–14 karakter');
+  simpan({ssid:s,sandi:p});
+};
+konfirm($('#ulang'),async()=>{try{await api('/api/wifi',{a:'ulang'});toast('WiFi dimulai ulang…')}catch(_){}});
+konfirm($('#mati'),async()=>{try{await api('/api/wifi',{a:'mati'});toast('WiFi dimatikan')}catch(_){}});
+konfirm($('#reset'),async()=>{try{await api('/api/reset',{a:'ya'});toast('Direset, robot restart…')}catch(_){}});
+setInterval(poll,2000);document.addEventListener('visibilitychange',poll);
+mulai();
+</script>
+</body>
+</html>
+)rawliteral";
