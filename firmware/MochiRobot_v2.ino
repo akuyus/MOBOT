@@ -27,8 +27,6 @@
   Ingin menambah efek? Tulis fungsi fxNamaku(t) dan satu baris di tabel EFEK (bagian 8).
 */
 #include <Wire.h>
-#include <SPI.h>
-#include <Adafruit_ST7735.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <esp_random.h>
@@ -83,6 +81,7 @@ struct Pengaturan {
   bool     wifiAwal       = true;  // WiFi menyala saat robot dihidupkan
   uint8_t  wifiMenit      = 10;    // WiFi mati otomatis setelah ditinggal sekian menit (0 = tidak pernah)
   bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
+  bool     petAktif       = true;  // kebutuhan dan mood otomatis bisa dimatikan dari aplikasi
   uint32_t maskIdle       = 0x7FFFFFFFu;   // bit ke-i = efek nomor i boleh muncul sendiri
   char     ssid[16]       = "";    // kosong = otomatis "Mochi-XXXX"
   char     sandi[16]      = "mochi1234";
@@ -95,24 +94,15 @@ const int PIN_SCL    = 1;   // OLED SCL
 const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
 const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
 
-// TFT ST7735S mini 80x160, SPI hardware; rotation 1 menampilkan 160x80 landscape.
-// GPIO4=SCK, GPIO6=MOSI, GPIO7=CS, GPIO5=DC, GPIO3=RESET; GPIO0/1 tetap OLED.
-const int TFT_SCK  = 4;
-const int TFT_MOSI = 6;
-const int TFT_CS   = 7;
-const int TFT_DC   = 5;
-const int TFT_RST  = 3;
-
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
-Adafruit_ST7735 tft(&SPI, TFT_CS, TFT_DC, TFT_RST);
-bool tftSiap = false;
-bool navAktif = false;
-char navState[16] = "stopped";
-char navArah[16] = "straight";
-char navJalan[36] = "";
-char navInstruksi[52] = "";
-uint16_t navJarak = 0;
-uint8_t  alamatOled = 0x3C;
+uint8_t kebutuhanLapar=18, kebutuhanHaus=14, kebutuhanCapek=8;
+bool mochiMarah=false, kebutuhanKotor=false;
+uint32_t tTambahLapar=0, tTambahHaus=0, tTambahCapek=0, tSimpanKebutuhan=0, tMarahBerikutnya=0;
+const uint32_t DIAM_MARAH_MS=180000UL;
+bool gpxAktif=false;
+char gpxArah[8]="N";
+uint16_t gpxJarak=0, gpxTitik=0, gpxTotal=0;
+uint8_t alamatOled=0x3C;
 uint32_t hashLayar = 0;
 uint8_t  kecerahanSekarang = 255;
 
@@ -145,7 +135,7 @@ int      efekAktif = -1, efekTerakhir = -1, antrian[4], nAntri = 0;
 uint32_t efekMulai = 0, tAksi = 0;
 uint8_t  efekVar = 0;                               // angka acak per pemutaran (variasi arah, dll.)
 uint32_t tEfek = 0;                                 // ms sejak efek aktif mulai (untuk animasi gambar)
-int      idxKaget = -1, idxSenang = -1;
+int      idxKaget = -1, idxSenang = -1, idxMarah = -1;
 bool     efekAcak = false;                          // efek aktif berasal dari undian idle (bukan perintah)
 bool     wifiAktif = false;
 Notif    notif = N_TIDAK;                           // layar info yang menggantikan wajah sebentar
@@ -225,118 +215,15 @@ void sapaLayar() {
   hashLayar = 0;
 }
 
-// ======================= TFT ST7735S NAVIGASI (80x160) =======================
-// Panel belakang selalu menampilkan navigasi saat aktif. OLED depan tetap menggambar wajah.
-// Data dikirim aplikasi Android melalui POST /api/nav.
 void salinTeksAscii(char *tujuan, size_t kapasitas, const String &sumber) {
   if (!kapasitas) return;
-  size_t n = 0;
-  for (size_t i = 0; i < sumber.length() && n + 1 < kapasitas; i++) {
-    char c = sumber[i];
-    if (c >= 32 && c <= 126) tujuan[n++] = c;
+  size_t n=0;
+  for (size_t i=0; i<sumber.length() && n+1<kapasitas; i++) {
+    char c=sumber[i];
+    if (c>=32 && c<=126) tujuan[n++]=c;
   }
-  tujuan[n] = 0;
+  tujuan[n]=0;
 }
-
-void tftTextCenter(const char *text, int y, uint8_t size) {
-  tft.setTextSize(size);
-  int16_t x1, y1; uint16_t w, h;
-  tft.getTextBounds(text, 0, y, &x1, &y1, &w, &h);
-  int x = (160 - (int)w) / 2;
-  if (x < 0) x = 0;
-  tft.setCursor(x, y);
-  tft.print(text);
-}
-
-void tftPanah(const char *arah) {
-  const uint16_t W = ST77XX_WHITE;
-  // Ikon panah di area kiri panel 160x80 (landscape).
-  if (!strcmp(arah, "left") || !strcmp(arah, "slight_left") || !strcmp(arah, "keep_left")) {
-    tft.fillRect(22, 34, 39, 9, W);
-    tft.fillTriangle(4, 38, 27, 20, 27, 56, W);
-    if (!strcmp(arah, "slight_left")) tft.drawLine(49, 34, 61, 24, W);
-  } else if (!strcmp(arah, "right") || !strcmp(arah, "slight_right") || !strcmp(arah, "keep_right")) {
-    tft.fillRect(20, 34, 42, 9, W);
-    tft.fillTriangle(76, 38, 54, 20, 54, 56, W);
-    if (!strcmp(arah, "slight_right")) tft.drawLine(30, 34, 18, 24, W);
-  } else if (!strcmp(arah, "uturn")) {
-    tft.drawRoundRect(15, 20, 48, 39, 17, W);
-    tft.fillRect(15, 40, 48, 20, ST77XX_BLACK);
-    tft.fillTriangle(14, 43, 32, 43, 14, 24, W);
-  } else if (!strcmp(arah, "roundabout")) {
-    tft.drawCircle(39, 38, 19, W);
-    tft.drawCircle(39, 38, 12, W);
-    tft.fillTriangle(50, 17, 62, 23, 49, 29, W);
-  } else if (!strcmp(arah, "arrive")) {
-    tft.drawCircle(40, 38, 20, W); tft.drawCircle(40, 38, 12, W);
-    tft.fillCircle(40, 38, 4, W);
-  } else {
-    tft.fillRect(36, 30, 9, 25, W);
-    tft.fillTriangle(40, 17, 22, 36, 58, 36, W);
-  }
-}
-
-void renderTftNavigasi() {
-  if (!tftSiap) return;
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.drawFastHLine(0, 14, 160, ST77XX_WHITE);
-  tft.setTextSize(1);
-  tft.setCursor(4, 3); tft.print("MOCHI NAV");
-  tft.setCursor(111, 3); tft.print("ST7735S");
-
-  if (!strcmp(navState, "external")) {
-    tftTextCenter("GOOGLE MAPS", 25, 2);
-    tftTextCenter("Petunjuk belok di HP", 49, 1);
-    tftTextCenter("TFT tidak menerima data", 64, 1);
-    return;
-  }
-
-  if (!navAktif || !strcmp(navState, "stopped")) {
-    tftTextCenter("NAV READY", 25, 2);
-    tftTextCenter("Buka aplikasi untuk mulai", 49, 1);
-    tftTextCenter("Balik Mochi saat navigasi", 64, 1);
-    return;
-  }
-  if (!strcmp(navState, "rerouting")) {
-    tftTextCenter("RUTE DIPERBARUI", 31, 2);
-    tftTextCenter("Mencari jalan baru...", 53, 1);
-    return;
-  }
-
-  tftPanah(navArah);
-  char jarak[16];
-  if (navJarak >= 1000) snprintf(jarak, sizeof(jarak), "%.1f km", navJarak / 1000.0f);
-  else snprintf(jarak, sizeof(jarak), "%u m", (unsigned)navJarak);
-  tft.setTextSize(2);
-  tft.setCursor(83, 24); tft.print(jarak);
-  tft.setTextSize(1);
-  tft.setCursor(82, 47); tft.print("MENUJU BELOK");
-
-  tft.drawFastHLine(0, 59, 160, ST77XX_WHITE);
-  char jalan[25]; snprintf(jalan, sizeof(jalan), "%.22s", navJalan[0] ? navJalan : "Ikuti jalan");
-  char instruksi[25]; snprintf(instruksi, sizeof(instruksi), "%.22s", navInstruksi[0] ? navInstruksi : "Ikuti rute");
-  tft.setCursor(3, 62); tft.print(jalan);
-  tft.setCursor(3, 72); tft.print(instruksi);
-}
-
-void mulaiTft() {
-  // OLED memakai I2C GPIO0/1; TFT memakai SPI GPIO4/6/7.
-  SPI.begin(TFT_SCK, -1, TFT_MOSI, TFT_CS);
-  tft.initR(INITR_MINI160x80); // panel ST7735S 80x160 piksel
-  tft.setRotation(1);          // layar fisik pada foto berbentuk lebar: 160x80
-  tft.setSPISpeed(16000000);
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextWrap(false);
-  tftSiap = true;
-  renderTftNavigasi();
-  Serial.println("TFT ST7735S siap: 160x80 landscape");
-}
-
-
-
-
-
 
 // ======================= 5. MENGGAMBAR WAJAH =======================
 void gambarZ(int x, int y, int s) {                   // huruf Z dari tiga garis
@@ -487,7 +374,14 @@ void gambarWajah(uint32_t now) {
       gambarZ(100 + (int)(q * 14), 22 - (int)(q * 20), 5 + (int)(q * 4));
     }
   }
-  if (efekAktif >= 0 && EFEK[efekAktif].lapisan) EFEK[efekAktif].lapisan(tEfek);   // hiasan khas efek
+  if (efekAktif >= 0 && EFEK[efekAktif].lapisan) EFEK[efekAktif].lapisan(tEfek);
+  const char *pesan=nullptr; char petunjuk[24];
+  if(gpxAktif){snprintf(petunjuk,sizeof petunjuk,"GPX %s %um",gpxArah,(unsigned)gpxJarak);pesan=petunjuk;}
+  else if(cfg.petAktif && mochiMarah) pesan="MARAH! AJAK MAIN";
+  else if(cfg.petAktif && kebutuhanLapar>=70) pesan="LAPAR - BERI MAKAN";
+  else if(cfg.petAktif && kebutuhanHaus>=70) pesan="HAUS - BERI MINUM";
+  else if(cfg.petAktif && kebutuhanCapek>=75) pesan="CAPEK - ISTIRAHAT";
+  if(pesan){oled.fillRect(0,55,128,9,SSD1306_BLACK);oled.setTextSize(1);oled.setTextColor(SSD1306_WHITE);oled.setCursor(1,56);oled.print(pesan);}
   tampilkanBilaBerubah();
 }
 
@@ -1029,8 +923,15 @@ int undiEfek(bool abaikanTerakhir) {
 }
 
 void kontrolAksiIdle(uint32_t now) {
+  if (mochiMarah) {
+    if (idxMarah >= 0 && efekAktif < 0 && sudah(now, tMarahBerikutnya)) {
+      mulaiEfekSegera(idxMarah);
+      tMarahBerikutnya = now + 1000UL;
+    }
+    return;
+  }
   if (fase == F_LAYAR_MATI || !sudah(now, tAksi)) return;
-  int i = undiEfek(true);                             // utamakan yang beda dari efek sebelumnya
+  int i = undiEfek(true);
   if (i < 0) i = undiEfek(false);
   if (i >= 0) { mulaiEfekSegera(i); efekAcak = true; } else jadwalAksi(now);
 }
@@ -1056,12 +957,18 @@ void bangun() {                                       // bangun kaget, seperti r
   mulaiEfekSegera(idxKaget);
 }
 
-void interaksi() {                                    // ada yang menyentuh / memerintah robot
+void interaksi() {
   tAktif = kini;
+  if (mochiMarah) {
+    mochiMarah = false;
+    if (efekAktif == idxMarah) { efekAktif = -1; nAntri = 0; }
+    hashLayar = 0;
+  }
   if (fase != F_AKTIF) bangun();
 }
 
 void cekFase(uint32_t now) {
+  if (mochiMarah) return;
   if (fase == F_TIDUR && cfg.layarMatiDetik && sejak(now, tMasukFase) > cfg.layarMatiDetik * 1000UL) { masukFase(F_LAYAR_MATI); return; }
   if (cfg.ngantukDetik == 0) return;                  // 0 = tidak pernah ngantuk/tidur sendiri
   uint32_t sepi = sejak(now, tAktif);
@@ -1116,6 +1023,7 @@ void muatPengaturan() {
   cfg.wifiAwal       = prefs.getBool("wfa", cfg.wifiAwal);
   cfg.wifiMenit      = prefs.getUChar("wfm", cfg.wifiMenit);
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
+  cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getUInt("idl", cfg.maskIdle);
   String s = prefs.getString("ssid", "");
   String p = prefs.getString("sandi", "");
@@ -1128,12 +1036,46 @@ void simpanPengaturan() {
   prefs.putUChar("kec", cfg.kecerahan);  prefs.putUChar("akt", cfg.aktivitas);  prefs.putUChar("kdp", cfg.frekKedip);
   prefs.putUShort("ngt", cfg.ngantukDetik); prefs.putUShort("tdr", cfg.tidurDetik); prefs.putUShort("lym", cfg.layarMatiDetik);
   prefs.putBool("put", cfg.putarLayar);  prefs.putBool("wfa", cfg.wifiAwal);  prefs.putUChar("wfm", cfg.wifiMenit);
-  prefs.putBool("led", cfg.ledWifi);     prefs.putUInt("idl", cfg.maskIdle);
+  prefs.putBool("led", cfg.ledWifi);     prefs.putBool("pet", cfg.petAktif);
+  prefs.putUInt("idl", cfg.maskIdle);
   prefs.putString("ssid", cfg.ssid);     prefs.putString("sandi", cfg.sandi);
   cfgKotor = false;
 }
 
-void tandaiKotor() { cfgKotor = true; tCfgKotor = kini; }   // disimpan ke flash 1,5 dtk kemudian (hemat tulis)
+void tandaiKotor() { cfgKotor = true; tCfgKotor = kini; }
+
+void simpanKebutuhan() {
+  prefs.putUChar("lapar", kebutuhanLapar);
+  prefs.putUChar("haus", kebutuhanHaus);
+  prefs.putUChar("capek", kebutuhanCapek);
+  kebutuhanKotor = false; tSimpanKebutuhan = kini;
+}
+
+void cekKebutuhan(uint32_t now) {
+  if (!cfg.petAktif) { tTambahLapar=tTambahHaus=tTambahCapek=now; return; }
+  uint32_t n=sejak(now,tTambahLapar)/120000UL;
+  if(n){kebutuhanLapar=(uint8_t)min(100,(int)kebutuhanLapar+(int)n);tTambahLapar+=n*120000UL;kebutuhanKotor=true;}
+  n=sejak(now,tTambahHaus)/90000UL;
+  if(n){kebutuhanHaus=(uint8_t)min(100,(int)kebutuhanHaus+(int)n);tTambahHaus+=n*90000UL;kebutuhanKotor=true;}
+  if(fase==F_TIDUR || fase==F_LAYAR_MATI){
+    n=sejak(now,tTambahCapek)/60000UL;
+    if(n){kebutuhanCapek=(uint8_t)max(0,(int)kebutuhanCapek-(int)(n*2));tTambahCapek+=n*60000UL;kebutuhanKotor=true;}
+  }else{
+    n=sejak(now,tTambahCapek)/90000UL;
+    if(n){kebutuhanCapek=(uint8_t)min(100,(int)kebutuhanCapek+(int)n);tTambahCapek+=n*90000UL;kebutuhanKotor=true;}
+  }
+  if(kebutuhanKotor && sejak(now,tSimpanKebutuhan)>=300000UL) simpanKebutuhan();
+}
+
+void cekMoodMarah(uint32_t now) {
+  if(!cfg.petAktif){mochiMarah=false;return;}
+  if(!mochiMarah && sejak(now,tAktif)>=DIAM_MARAH_MS){
+    mochiMarah=true;
+    if(fase!=F_AKTIF) masukFase(F_AKTIF);
+    mulaiEfekSegera(idxMarah);
+    tMarahBerikutnya=now+1000UL; hashLayar=0;
+  }
+}
 
 void ledWifiTerapkan() { digitalWrite(PIN_LED, (cfg.ledWifi && wifiAktif) ? LOW : HIGH); }
 
@@ -1152,7 +1094,7 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.0-dual";
+const char VERSI[] = "2.2-oled-gpx";
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1188,29 +1130,6 @@ void galatJson(int kode, const char *pesan) {
   server.send(kode, "application/json", b);
 }
 
-void hNavigasi() {
-  sentuhWifi();
-  String state = server.hasArg("state") ? server.arg("state") : String("enroute");
-  salinTeksAscii(navState, sizeof(navState), state);
-  if (state == "stopped" || state == "external") {
-    navAktif = false;
-    navJarak = 0;
-    navJalan[0] = 0;
-    navInstruksi[0] = 0;
-  } else {
-    navAktif = true;
-    String arah = server.hasArg("maneuver") ? server.arg("maneuver") : String("straight");
-    String jalan = server.hasArg("road") ? server.arg("road") : String("");    String instruksi = server.hasArg("instruction") ? server.arg("instruction") : String("");
-    salinTeksAscii(navArah, sizeof(navArah), arah);
-    salinTeksAscii(navJalan, sizeof(navJalan), jalan);
-    salinTeksAscii(navInstruksi, sizeof(navInstruksi), instruksi);
-    long d = server.hasArg("distance") ? server.arg("distance").toInt() : 0;
-    navJarak = (uint16_t)klemInt(d, 0, 65535);
-  }
-  renderTftNavigasi();
-  kirimJson("{\"ok\":true}");
-}
-
 // ---- tampilan dan data ----
 void hRoot() {
   sentuhWifi();
@@ -1226,9 +1145,11 @@ void hInfo() {                                        // status ringkas, dipangg
     long total = cfg.wifiMenit * 60L, lewat = (long)(sejak(kini, tWifiAktivitas) / 1000);
     sisa = total > lewat ? total - lewat : 0;
   }
-  char b[420]; Buf j(b, sizeof b);
-  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"tft\":%d,\"nav\":%d,\"ssid\":\"",
-      VERSI, (int)fase, efekAktif >= 0 ? EFEK[efekAktif].kode : "", nAntri, sisa, (int)WiFi.softAPgetStationNum(), tftSiap ? 1 : 0, navAktif ? 1 : 0);
+  char b[512]; Buf j(b, sizeof b);
+  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"ssid\":\"",
+      VERSI,(int)fase,efekAktif>=0?EFEK[efekAktif].kode:"",nAntri,sisa,(int)WiFi.softAPgetStationNum(),
+      cfg.petAktif?1:0,(unsigned)kebutuhanLapar,(unsigned)kebutuhanHaus,(unsigned)kebutuhanCapek,mochiMarah?1:0,
+      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal);
   j.aman(cfg.ssid); j.f("\"}");
   kirimJson(b);
 }
@@ -1245,9 +1166,10 @@ void hDaftarEfek() {                                  // katalog efek untuk tomb
 
 void kirimPengaturan() {
   char b[420]; Buf j(b, sizeof b);
-  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"idl\":%lu,\"ssid\":\"",
+  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"pet\":%d,\"idl\":%lu,\"ssid\":\"",
       cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
-      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0, (unsigned long)cfg.maskIdle);
+      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0,
+      cfg.petAktif ? 1 : 0, (unsigned long)cfg.maskIdle);
   j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
   kirimJson(b);
 }
@@ -1277,6 +1199,10 @@ void hSetPengaturan() {                               // terima sebagian atau se
   if (ambilInt("wfa", v)) cfg.wifiAwal = (v != 0);
   if (ambilInt("wfm", v)) cfg.wifiMenit = klemInt(v, 0, 240);
   if (ambilInt("led", v)) cfg.ledWifi = (v != 0);
+  if (ambilInt("pet", v)) {
+    cfg.petAktif = (v != 0); mochiMarah = false; tAktif = kini;
+    tTambahLapar = tTambahHaus = tTambahCapek = kini;
+  }
   if (server.hasArg("idl")) cfg.maskIdle = (uint32_t)strtoul(server.arg("idl").c_str(), nullptr, 10);
   snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
   snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
@@ -1328,6 +1254,27 @@ void hAksi() {
   kirimJson("{\"ok\":true}");
 }
 
+void hGpx() {
+  sentuhWifi();
+  String state=server.hasArg("state")?server.arg("state"):String("active");
+  if(state=="stopped" || state=="completed"){
+    gpxAktif=false; gpxJarak=0; gpxTitik=0; gpxTotal=0;
+    snprintf(gpxArah,sizeof(gpxArah),"N");
+  }else{
+    gpxAktif=true;
+    String arah=server.hasArg("direction")?server.arg("direction"):String("N");
+    salinTeksAscii(gpxArah,sizeof(gpxArah),arah);
+    long d=server.hasArg("distance")?server.arg("distance").toInt():0;
+    long p=server.hasArg("point")?server.arg("point").toInt():0;
+    long t=server.hasArg("total")?server.arg("total").toInt():0;
+    gpxJarak=(uint16_t)klemInt(d,0,65535);
+    gpxTitik=(uint16_t)klemInt(p,0,65535);
+    gpxTotal=(uint16_t)klemInt(t,0,65535);
+  }
+  hashLayar=0;
+  kirimJson("{\"ok\":true}");
+}
+
 void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
   sentuhWifi();
   String a = server.arg("a");
@@ -1360,9 +1307,9 @@ void siapkanRute() {
   server.on("/api/pengaturan", HTTP_POST, hSetPengaturan);
   server.on("/api/main", HTTP_POST, hMain);
   server.on("/api/aksi", HTTP_POST, hAksi);
+  server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
-  server.on("/api/nav", HTTP_POST, hNavigasi);
   server.onNotFound(hTidakAda);
 }
 
@@ -1527,11 +1474,11 @@ void setup() {
   Wire.setClock(400000);
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
-  mulaiTft();
   randomSeed(esp_random());
 
   idxKaget = cariEfek("kaget");
   idxSenang = cariEfek("senang");
+  idxMarah = cariEfek("marah");
   sapaLayar();
   aturKecerahan(cfg.kecerahan);
   siapkanRute();
@@ -1541,12 +1488,13 @@ void setup() {
   for (int i = 0; i < P_JUMLAH; i++) { cur[i] = NILAI_DASAR[i]; tgt[i] = cur[i]; kk[i] = K_DASAR[i]; }
   cur[P_BL] = cur[P_BR] = 0;                          // baru menyala: mata membuka pelan
   tMasukFase = now; tAktif = now;
+  tTambahLapar = tTambahHaus = tTambahCapek = tSimpanKebutuhan = now;
   tKedip = now + rnd(1500, 3000); tLirik = now + 800; tGetar = now + 500;
   jadwalAksi(now);
   tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
 
   if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
-  Serial.println("Mochi v2.0 dual display siap. BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset. Ketik ? untuk daftar efek.");
+  Serial.println("Mochi v2.2 OLED + GPX siap. Diam 3 menit = marah; BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset.");
 }
 
 void loop() {
@@ -1555,6 +1503,8 @@ void loop() {
   uint32_t now = kini;
   cekTombol(now);
   cekSerial(now);
+  cekKebutuhan(now);
+  cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
@@ -1668,6 +1618,8 @@ summary{font-weight:600;font-size:15px;padding:12px 0}
     <select data-k="wfm"><option value="0">Tidak pernah</option><option value="5">5 menit</option><option value="10">10 menit</option><option value="20">20 menit</option><option value="30">30 menit</option><option value="60">1 jam</option></select></label>
   <label class="sw">WiFi menyala saat robot dihidupkan <input type="checkbox" data-k="wfa"></label>
   <label class="sw">LED biru saat WiFi aktif <input type="checkbox" data-k="led"></label>
+  <label class="sw">Kebutuhan & mood otomatis Mochi <input type="checkbox" data-k="pet"></label>
+  <p class="kecil">OFF menghentikan lapar, haus, capek, dan mood marah otomatis. Nilai terakhir tetap tersimpan.</p>
   <label>Nama WiFi (1–14 karakter)<input type="text" id="ssid" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <label>Kata sandi (8–14 karakter)<input type="text" id="sandi" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <div class="baris"><button class="btn" id="simpanwifi">Simpan nama dan sandi</button></div>
