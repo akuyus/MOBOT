@@ -1,1 +1,5 @@
-For a distributable build, copy the official NOTICE.txt and LICENSES.txt from the Google Navigation SDK for Android distribution into this legal notices folder and expose them in an About/Legal Notices screen. They are not bundled in this source package because the SDK package could not be downloaded in this build environment.
+MOBOT does not embed the Google Maps SDK or Google Navigation SDK.
+
+The Android app only sends a standard ACTION_VIEW intent / Google Maps URL to the separately installed Google Maps app. Google Maps renders its own maps, route guidance, and applicable legal notices.
+
+No Google Maps Platform API key or Navigation SDK license files are required by this MOBOT build.
