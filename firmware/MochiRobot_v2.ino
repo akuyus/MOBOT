@@ -285,6 +285,13 @@ void renderTftNavigasi() {
   tft.setCursor(4, 3); tft.print("MOCHI NAV");
   tft.setCursor(111, 3); tft.print("ST7735S");
 
+  if (!strcmp(navState, "external")) {
+    tftTextCenter("GOOGLE MAPS", 25, 2);
+    tftTextCenter("Petunjuk belok di HP", 49, 1);
+    tftTextCenter("TFT tidak menerima data", 64, 1);
+    return;
+  }
+
   if (!navAktif || !strcmp(navState, "stopped")) {
     tftTextCenter("NAV READY", 25, 2);
     tftTextCenter("Buka aplikasi untuk mulai", 49, 1);
@@ -1185,7 +1192,7 @@ void hNavigasi() {
   sentuhWifi();
   String state = server.hasArg("state") ? server.arg("state") : String("enroute");
   salinTeksAscii(navState, sizeof(navState), state);
-  if (state == "stopped") {
+  if (state == "stopped" || state == "external") {
     navAktif = false;
     navJarak = 0;
     navJalan[0] = 0;
