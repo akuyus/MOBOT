@@ -114,6 +114,7 @@ check("Light and Dark palettes exist for all four modes", "if (lightMode)" in ma
 check("theme selection persists across launches", 'getBoolean("light_mode", false)' in main and 'putBoolean("light_mode", lightMode)' in main)
 check("header theme control slides its sun/moon icon", "class ThemeToggleView extends View" in main and "ValueAnimator.ofFloat" in main and "themeToggle.setOnClickListener(v -> toggleTheme())" in main and "setContentDescription" in main)
 check("selected tab styling survives whole-screen theme refresh", 'target.setTag(selected ? "mochi-tab-selected" : "mochi-tab-idle")' in main and '"mochi-tab-selected".equals(tag)' in main and '"mochi-tab-idle".equals(tag)' in main)
+check("GPX preview recolors route markers after theme changes", "pointPaint.setColor(activePalette == null ? 0xFF63D7B0 : activePalette.routeStart)" in main and "pointPaint.setColor(activePalette == null ? 0xFFFFA76A : activePalette.routeEnd)" in main)
 check("GPX upload entry and picker", 'button("UNGGAH FILE GPX DARI HP"' in main and "Intent.ACTION_OPEN_DOCUMENT" in main)
 check("GPX upload has root validation and 10 MB cap", "validGpxRoot" in main and "MAX_GPX_BYTES" in main and "LimitedInputStream" in main and "FEATURE_PROCESS_DOCDECL" in main)
 check("GPX import and foreground GPS", "Intent.ACTION_OPEN_DOCUMENT" in main and "XmlPullParser" in main and "requestLocationUpdates(LocationManager.GPS_PROVIDER" in main)
