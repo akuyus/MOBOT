@@ -740,12 +740,12 @@ public class MainActivity extends Activity {
         ArrayList<String> entries = new ArrayList<>();
         String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString("companion_journal", "");
         if (saved != null && !saved.trim().isEmpty()) {
-            for (String line : saved.split("\\n")) if (!line.trim().isEmpty()) entries.add(line);
+            for (String line : saved.split("\\|")) if (!line.trim().isEmpty()) entries.add(line);
         }
         entries.add(0, stamp + "  •  " + message);
         while (entries.size() > 12) entries.remove(entries.size() - 1);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("companion_journal", TextUtils.join("\\n", entries)).apply();
+                .putString("companion_journal", TextUtils.join("|", entries)).apply();
         refreshJournalSummary();
     }
 
@@ -756,10 +756,10 @@ public class MainActivity extends Activity {
             journalSummary.setText("Belum ada catatan. Aktivitas penting Mochi akan tercatat di HP ini.");
             return;
         }
-        String[] entries = saved.split("\\n");
+        String[] entries = saved.split("\\|");
         StringBuilder display = new StringBuilder();
         for (int i = 0; i < Math.min(6, entries.length); i++) {
-            if (i > 0) display.append("\\n");
+            if (i > 0) display.append('\\n');
             display.append("• ").append(entries[i]);
         }
         journalSummary.setText(display.toString());
@@ -1942,7 +1942,7 @@ public class MainActivity extends Activity {
             title.setTextAlign(Paint.Align.CENTER);
             title.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
             title.setTextSize(dp(30));
-            canvas.drawText("MOCHI", width * 0.5f, height * 0.78f, title);
+            canvas.drawText("MOCHI BUDDY", width * 0.5f, height * 0.78f, title);
 
             Paint subtitle = new Paint(Paint.ANTI_ALIAS_FLAG);
             subtitle.setColor(0xFFF0D9B5);
@@ -1950,7 +1950,7 @@ public class MainActivity extends Activity {
             subtitle.setTextAlign(Paint.Align.CENTER);
             subtitle.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             subtitle.setTextSize(dp(12));
-            canvas.drawText("Teman kecilmu sudah siap!", width * 0.5f, height * 0.78f + dp(25), subtitle);
+            canvas.drawText("Robot companion untuk petualanganmu", width * 0.5f, height * 0.78f + dp(25), subtitle);
 
             drawSparkle(canvas, width * 0.22f, height * 0.34f, dp(8), ACCENT);
             drawSparkle(canvas, width * 0.78f, height * 0.45f, dp(6), CORAL);
