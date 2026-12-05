@@ -26,16 +26,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.1.0'
-      - name: Configure Navigation SDK key
-        working-directory: android
-        env:
-          MOCHI_MAPS_API_KEY: ${{ secrets.MOCHI_MAPS_API_KEY }}
-        run: |
-          if [ -n "$MOCHI_MAPS_API_KEY" ]; then
-            printf '\nMOCHI_MAPS_API_KEY=%s\n' "$MOCHI_MAPS_API_KEY" >> gradle.properties
-          else
-            printf '\nMOCHI_MAPS_API_KEY=BUILD_WITHOUT_LIVE_NAV_KEY\n' >> gradle.properties
-          fi
       - name: Build APK
         working-directory: android
         env:
