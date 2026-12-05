@@ -662,7 +662,10 @@ public class MainActivity extends Activity {
                 if (i > start) item.leftMargin = dp(6);
                 row.addView(cell, item);
                 expression.setOnClickListener(v -> playSavedExpression(code));
-                star.setOnClickListener(v -> toggleFavoriteExpression(code));
+                star.setOnClickListener(v -> {
+                    toggleFavoriteExpression(code);
+                    star.setText(isFavoriteExpression(code) ? "★" : "☆");
+                });
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
