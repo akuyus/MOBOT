@@ -20,6 +20,7 @@ import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.speech.tts.TextToSpeech;
 import android.net.ConnectivityManager;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -84,15 +85,19 @@ public class MainActivity extends Activity {
     private static final int ACCENT = 0xFFF0D9B5;
     private static final int CORAL = 0xFFE8A99A;
     private static final int MINT = 0xFF79D9B8;
-    private static final int SFX_TAP = 1;
     private static final int SFX_STARTUP = 2;
     private static final int SFX_SUCCESS = 3;
     private static final int SFX_ERROR = 4;
     private static final int SFX_HAPPY = 5;
     private static final int SFX_NAVIGATION = 6;
+    private static final int SFX_THEME_EXPRESSION = 7;
+    private static final int SFX_THEME_ROAD = 8;
+    private static final int SFX_THEME_NATURE = 9;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler sfxHandler = new Handler(Looper.getMainLooper());
     private ToneGenerator sfxTone;
+    private TextToSpeech introTts;
+    private boolean introSpeechStarted = false;
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
     private ScrollView mainScroll;
@@ -162,13 +167,16 @@ public class MainActivity extends Activity {
         try {
             switch (effect) {
                 case SFX_STARTUP:
-                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 110);
+                    sfxTone.startTone(ToneGenerator.TONE_DTMF_2, 120);
                     sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 100);
-                    }, 130);
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 120);
+                    }, 145);
                     sfxHandler.postDelayed(() -> {
-                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 180);
-                    }, 255);
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 140);
+                    }, 290);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_9, 190);
+                    }, 455);
                     break;
                 case SFX_SUCCESS:
                     sfxTone.startTone(ToneGenerator.TONE_PROP_ACK, 170);
@@ -188,10 +196,61 @@ public class MainActivity extends Activity {
                 case SFX_NAVIGATION:
                     sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 190);
                     break;
+                case SFX_THEME_EXPRESSION:
+                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 70);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 85);
+                    }, 85);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_6, 95);
+                    }, 185);
+                    break;
+                case SFX_THEME_ROAD:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 75);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_1, 110);
+                    }, 95);
+                    break;
+                case SFX_THEME_NATURE:
+                    sfxTone.startTone(ToneGenerator.TONE_DTMF_3, 105);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_7, 125);
+                    }, 125);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_9, 145);
+                    }, 270);
+                    break;
                 default:
                     sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 45);
                     break;
             }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void playThemeSfx(String mode) {
+        if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
+        else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
+        else playSfx(SFX_THEME_EXPRESSION);
+    }
+
+    private void speakIntro() {
+        if (introSpeechStarted) return;
+        introSpeechStarted = true;
+        try {
+            introTts = new TextToSpeech(this, result -> {
+                if (result != TextToSpeech.SUCCESS || introTts == null) return;
+                int language = introTts.setLanguage(new Locale("id", "ID"));
+                if (language == TextToSpeech.LANG_MISSING_DATA
+                        || language == TextToSpeech.LANG_NOT_SUPPORTED) return;
+                introTts.setPitch(1.12f);
+                introTts.setSpeechRate(0.94f);
+                sfxHandler.postDelayed(() -> {
+                    if (introTts != null && !isFinishing()) {
+                        introTts.speak("Halo! Aku Mochi. Yuk, kita mulai petualangan!",
+                                TextToSpeech.QUEUE_FLUSH, null, "mochi-welcome");
+                    }
+                }, 520L);
+            });
         } catch (RuntimeException ignored) { }
     }
 
@@ -202,6 +261,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         introOverlay.bringToFront();
         playSfx(SFX_STARTUP);
+        speakIntro();
         introOverlay.postDelayed(() -> {
             if (rootLayout != null && introOverlay != null) {
                 rootLayout.removeView(introOverlay);
@@ -432,6 +492,8 @@ public class MainActivity extends Activity {
         guide.setOnClickListener(v -> showGuide());
         modeContainer.addView(panelCard);
 
+        addExpressionCatalog();
+
         oledWebView = new WebView(this);
         oledWebView.setBackgroundColor(Color.WHITE);
         oledWebView.getSettings().setJavaScriptEnabled(true);
@@ -480,6 +542,93 @@ public class MainActivity extends Activity {
         webLp.bottomMargin = dp(12);
         modeContainer.addView(oledWebView, webLp);
         openOledPanel();
+    }
+
+
+    private void addExpressionCatalog() {
+        LinearLayout introCard = card();
+        introCard.addView(sectionTitle("GALERI EKSPRESI MOCHI"));
+        introCard.addView(text(
+                "Pilih wajah untuk menampilkan animasi langsung pada OLED. Ada 27 ekspresi yang bisa dipanggil kapan saja.",
+                12, MUTED, false));
+        Button random = button("✦  KEJUTKAN AKU — EKSPRESI ACAK", true);
+        LinearLayout.LayoutParams randomLp = matchHeight(dp(44));
+        randomLp.topMargin = dp(10);
+        introCard.addView(random, randomLp);
+        random.setOnClickListener(v -> {
+            robotPost("/api/aksi", "a=acak");
+            setStatus("Mochi sedang memilih ekspresi secara acak!");
+        });
+        modeContainer.addView(introCard);
+
+        addExpressionGroup("👀  GERAKAN & FOKUS",
+                new String[]{"Celingak", "Berpikir", "Penasaran", "Fokus", "Sinis",
+                        "Melamun", "Ikuti bola", "Kedip cepat", "Putar mata"},
+                new String[]{"celingak", "mikir", "penasaran", "fokus", "sinis",
+                        "melamun", "bola", "kedipcepat", "putarmata"});
+        addExpressionGroup("💗  MOOD & PERASAAN",
+                new String[]{"Senang", "Kaget", "Mata hati", "Bintang", "Ketawa",
+                        "Malu", "Gugup", "Marah", "Sedih"},
+                new String[]{"senang", "kaget", "cinta", "bintang", "ketawa",
+                        "malu", "gugup", "marah", "sedih"});
+        addExpressionGroup("🎭  EKSPRESI LUCU",
+                new String[]{"Pusing", "Mata X", "Glitch", "Bersin", "Menguap",
+                        "Petak umpet", "Loading", "Memindai", "Kedip sebelah"},
+                new String[]{"pusing", "mati", "glitch", "bersin", "menguap",
+                        "ngumpet", "loading", "scan", "kedipsebelah"});
+
+        LinearLayout sleepCard = card();
+        sleepCard.addView(sectionTitle("MODE ISTIRAHAT"));
+        sleepCard.addView(text(
+                "Ekspresi kantuk dan mimpi dipicu lewat pengaturan fase, bukan katalog ekspresi biasa.",
+                12, MUTED, false));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button sleepy = button("MULAI MENGANTUK", false);
+        Button dream = button("MULAI TIDUR", true);
+        row.addView(sleepy, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams dreamLp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        dreamLp.leftMargin = dp(7);
+        row.addView(dream, dreamLp);
+        sleepCard.addView(row);
+        sleepy.setOnClickListener(v -> {
+            robotPost("/api/aksi", "a=ngantuk");
+            setStatus("Mochi mulai mengantuk...");
+        });
+        dream.setOnClickListener(v -> {
+            robotPost("/api/aksi", "a=tidur");
+            setStatus("Mochi sedang beristirahat. Tekan BANGUN untuk membangunkannya.");
+        });
+        modeContainer.addView(sleepCard);
+    }
+
+    private void addExpressionGroup(String heading, String[] labels, String[] codes) {
+        LinearLayout group = card();
+        group.addView(sectionTitle(heading));
+        for (int start = 0; start < labels.length; start += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            int end = Math.min(start + 3, labels.length);
+            for (int i = start; i < end; i++) {
+                final String label = labels[i];
+                final String code = codes[i];
+                Button expression = button(label, false);
+                expression.setTextSize(10);
+                expression.setMinHeight(dp(43));
+                LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(45), 1);
+                if (i > start) item.leftMargin = dp(6);
+                row.addView(expression, item);
+                expression.setOnClickListener(v -> {
+                    robotPost("/api/main", "k=" + Uri.encode(code));
+                    setStatus("Mochi menampilkan ekspresi: " + label + ".");
+                });
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(5);
+            group.addView(row, rowLp);
+        }
+        modeContainer.addView(group);
     }
 
     private void openOledPanel() {
@@ -1299,7 +1448,10 @@ public class MainActivity extends Activity {
         result.setPadding(dp(8), 0, dp(8), 0);
         result.setElevation(dp(1));
         result.setOnTouchListener((view, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN) playSfx(SFX_TAP);
+            if (event.getAction() == MotionEvent.ACTION_DOWN && sfxEnabled) {
+                String mode = view == mapsTab ? "navigation" : (view == gpxTab ? "gpx" : activeMode);
+                playThemeSfx(mode);
+            }
             return false;
         });
         return result;
@@ -1679,6 +1831,13 @@ public class MainActivity extends Activity {
                 sfxTone.release();
             } catch (RuntimeException ignored) { }
             sfxTone = null;
+        }
+        if (introTts != null) {
+            try {
+                introTts.stop();
+                introTts.shutdown();
+            } catch (RuntimeException ignored) { }
+            introTts = null;
         }
         super.onDestroy();
     }
