@@ -1,5 +1,5 @@
-org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8
-org.gradle.parallel=true
+org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8
+org.gradle.parallel=false
 android.useAndroidX=true
 android.nonTransitiveRClass=true
 MOCHI_MAPS_API_KEY=PASTE_GOOGLE_NAVIGATION_API_KEY_HERE
