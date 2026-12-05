@@ -1,4 +1,4 @@
-# Mochi Buddy — Robot Companion (MOBOT) v2.6.0
+# Mochi Buddy — Robot Companion (MOBOT) v2.7.0
 
 **Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
@@ -14,11 +14,15 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 - **Dashboard robot** — saat tombol uji koneksi digunakan, aplikasi membaca versi firmware, fase, ekspresi aktif, antrean, SSID, jumlah klien Wi-Fi, dan kebutuhan dari endpoint lokal.
 - **Google Maps** — membuka aplikasi Google Maps eksternal di HP.
 - **Maps via GPX** — impor file GPX, pratinjau jejak offline, pelacakan GPS foreground, dan pengiriman arah kompas serta jarak ke titik berikutnya ke OLED.
+- **Nama pet saat pertama dipasang** — pengguna baru diminta memberi nama companion; nama tersimpan lokal, tampil pada sapaan, dan bisa diganti dari kartu profil.
+- **Audio lebih tenang** — tidak ada bunyi setiap perpindahan tab/tombol, tidak ada rangkaian nada DTMF, dan sambutan TTS dihapus. Efek singkat hanya untuk peristiwa penting dan bisa dimatikan.
+- **Identitas visual** — ikon mascot Mochi menjadi identitas aplikasi.
 - **Profil dan perangkat** — ringkasan fungsi dan wiring dapat dibuka dari kartu profil aplikasi.
 
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
+Versi aplikasi: **2.7.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
@@ -62,6 +66,8 @@ Google Maps mengelola navigasi di HP. Mochi Buddy tidak membaca feed petunjuk be
 ESP32 membuat hotspot `Mochi-XXXX` di `192.168.4.1`; sandi bawaan `mochi1234` jika belum diubah. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
 
 ## Build dan pemasangan
+
+Saat pertama dibuka, aplikasi meminta nama pet. Pengaturan dan riwayat tetap lokal di HP.
 
 Workflow **Build MOBOT** berjalan melalui GitHub Actions pada push ke `main`. Unduh artifact `MOBOT-debug-apk` dari run terbaru yang sukses. APK dipasang pada Android, bukan iPhone.
 
