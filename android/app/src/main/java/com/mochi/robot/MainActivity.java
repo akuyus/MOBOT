@@ -25,6 +25,11 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.Uri;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.provider.OpenableColumns;
+import android.util.Xml;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -44,6 +49,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -51,6 +57,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
@@ -60,6 +68,8 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
+    private static final int REQ_GPX_FILE = 5101;
+    private static final int REQ_GPX_LOCATION = 5102;
     private static final int BG = 0xFF0C0E13;
     private static final int CARD = 0xFF191E28;
     private static final int MUTED = 0xFFB6BECC;
@@ -72,18 +82,32 @@ public class MainActivity extends Activity {
     private TextView robotText;
     private TextView networkHint;
     private LinearLayout modeContainer;
-    private Button navigationTab;
-    private Button oledTab;
+    private Button expressionTab;
+    private Button mapsTab;
+    private Button gpxTab;
     private WebView oledWebView;
-    private String activeMode = "navigation";
+    private String activeMode = "expression";
     private boolean showingGuide = false;
     private String firmwareCache;
+
+    private final ArrayList<GpxPoint> gpxPoints = new ArrayList<>();
+    private String gpxName = "";
+    private double gpxTotalMeters = 0;
+    private TextView gpxInfo;
+    private GpxPreviewView gpxPreview;
+    private LocationManager locationManager;
+    private LocationListener gpxLocationListener;
+    private boolean gpxTracking = false;
+    private boolean gpxLocationUpdatesRegistered = false;
+    private int gpxNearestIndex = 0;
+    private long gpxLastSentMillis = 0;
+    private double gpxUserLat = Double.NaN, gpxUserLon = Double.NaN;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
-        showMode("navigation");
+        showMode("expression");
     }
 
     private void buildUi() {
@@ -105,25 +129,33 @@ public class MainActivity extends Activity {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(dp(12), 0, 0, 0);
         heading.addView(text("MOCHI ROBOT", 23, Color.WHITE, true));
-        heading.addView(text("MOBOT  •  ESP32-C3  •  OLED + TFT", 10, MUTED, false));
+        heading.addView(text("MOBOT  •  ESP32-C3  •  OLED 128×64", 10, MUTED, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         page.addView(header);
 
-        TextView intro = text("Pilih mode untuk mengendalikan Mochi.", 13, MUTED, false);
+        TextView intro = text("Ekspresi, Google Maps, dan Maps melalui file GPX.", 13, MUTED, false);
         intro.setPadding(dp(2), dp(12), 0, dp(12));
         page.addView(intro);
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        navigationTab = button("NAVIGASI", true);
-        oledTab = button("KONTROL OLED", false);
-        tabs.addView(navigationTab, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams oledLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        oledLp.leftMargin = dp(8);
-        tabs.addView(oledTab, oledLp);
+        expressionTab = button("EKSPRESI", true);
+        mapsTab = button("GOOGLE MAPS", false);
+        gpxTab = button("MAPS GPX", false);
+        expressionTab.setTextSize(10);
+        mapsTab.setTextSize(10);
+        gpxTab.setTextSize(10);
+        tabs.addView(expressionTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams mapsLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        mapsLp.leftMargin = dp(5);
+        tabs.addView(mapsTab, mapsLp);
+        LinearLayout.LayoutParams gpxLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        gpxLp.leftMargin = dp(5);
+        tabs.addView(gpxTab, gpxLp);
         page.addView(tabs);
-        navigationTab.setOnClickListener(v -> showMode("navigation"));
-        oledTab.setOnClickListener(v -> showMode("oled"));
+        expressionTab.setOnClickListener(v -> showMode("expression"));
+        mapsTab.setOnClickListener(v -> showMode("navigation"));
+        gpxTab.setOnClickListener(v -> showMode("gpx"));
 
         LinearLayout connection = card();
         connection.addView(sectionTitle("KONEKSI ROBOT"));
@@ -145,7 +177,7 @@ public class MainActivity extends Activity {
         modeContainer.setOrientation(LinearLayout.VERTICAL);
         page.addView(modeContainer);
 
-        statusText = text("Siap. Pilih Navigasi atau Kontrol OLED.", 12, MUTED, false);
+        statusText = text("Siap. Pilih salah satu dari tiga bagian Mochi.", 12, MUTED, false);
         statusText.setPadding(dp(4), dp(8), dp(4), 0);
         page.addView(statusText);
 
@@ -156,17 +188,16 @@ public class MainActivity extends Activity {
         activeMode = mode;
         showingGuide = false;
         bindProcessToNetwork(null);
-        if (navigationTab != null) {
-            styleTab(navigationTab, "navigation".equals(mode));
-            styleTab(oledTab, "oled".equals(mode));
+        if (expressionTab != null) {
+            styleTab(expressionTab, "expression".equals(mode));
+            styleTab(mapsTab, "navigation".equals(mode));
+            styleTab(gpxTab, "gpx".equals(mode));
         }
         if (modeContainer == null) return;
         modeContainer.removeAllViews();
-        if ("oled".equals(mode)) {
-            showOledMode();
-        } else {
-            showNavigationMode();
-        }
+        if ("expression".equals(mode)) showOledMode();
+        else if ("navigation".equals(mode)) showNavigationMode();
+        else showGpxMode();
     }
 
     private void showNavigationMode() {
@@ -175,7 +206,7 @@ public class MainActivity extends Activity {
         destinationInput = input("", "Masukkan alamat atau nama tempat tujuan");
         navCard.addView(destinationInput);
         TextView note = text(
-                "MULAI akan membuka Google Maps eksternal. Petunjuk belokan, jarak ke belokan, nama jalan, dan perubahan rute tetap tampil di HP; tidak disalin otomatis ke TFT.",
+                "Google Maps berjalan di HP. Petunjuk belokan tidak dibaca otomatis oleh aplikasi Mochi; gunakan tab Maps GPX untuk mengirim arah dari file GPX ke OLED.",
                 12, MUTED, false);
         note.setPadding(0, dp(4), 0, dp(10));
         navCard.addView(note);
@@ -199,22 +230,19 @@ public class MainActivity extends Activity {
             saveRobotHost();
             openGoogleMaps(destination);
         });
-        stop.setOnClickListener(v -> {
-            robotPost("/api/nav", "state=stopped");
-            setStatus("Penanda navigasi di TFT dihapus. Google Maps dihentikan dari aplikasinya.");
-        });
+        stop.setOnClickListener(v -> setStatus("Tutup navigasi langsung dari aplikasi Google Maps."));
         modeContainer.addView(navCard);
 
         LinearLayout info = card();
-        info.addView(sectionTitle("APA YANG TAMPIL DI TFT?"));
-        info.addView(text("TFT menampilkan status bahwa Google Maps sedang digunakan di HP. Google Maps eksternal tidak mengirim data belokan kembali ke MOBOT.", 12, MUTED, false));
+        info.addView(sectionTitle("LAYAR ROBOT"));
+        info.addView(text("OLED tetap menampilkan wajah Mochi. Untuk arah dan jarak ke titik rute berikutnya pada OLED, impor GPX di bagian Maps GPX.", 12, MUTED, false));
         modeContainer.addView(info);
     }
 
     private void showOledMode() {
         LinearLayout panelCard = card();
         panelCard.addView(sectionTitle("PANEL OLED LENGKAP"));
-        panelCard.addView(text("Panel asli dari firmware Mochi dibuka langsung di sini: efek wajah, kategori, preset idle, kecerahan, tidur, Wi-Fi, nama hotspot, dan sandi.", 12, MUTED, false));
+        panelCard.addView(text("Panel ekspresi Mochi: katalog wajah, mood, kebutuhan lapar/haus/capek, tombol makan/minum, bermain/istirahat, dan sakelar sistem kebutuhan otomatis.", 12, MUTED, false));
 
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
@@ -349,9 +377,9 @@ public class MainActivity extends Activity {
         LinearLayout head = card();
         Button back = button("‹  KEMBALI KE KONTROL OLED", false);
         head.addView(back, matchHeight(dp(44)));
-        back.setOnClickListener(v -> showMode("oled"));
+        back.setOnClickListener(v -> showMode("expression"));
         head.addView(sectionTitle("PANDUAN WIRING MOCHI V2"));
-        head.addView(text("Board: ESP32-C3 SuperMini. Semua modul menggunakan logika 3,3 V. Pastikan urutan label pin modul cocok dengan tabel sebelum menyolder.", 12, MUTED, false));
+        head.addView(text("Board: ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Gunakan tegangan 3,3 V dan cocokkan label pin sebelum menyolder.", 12, MUTED, false));
         Button copyWiring = button("SALIN DIAGRAM WIRING", false);
         head.addView(copyWiring, matchHeight(dp(42)));
         copyWiring.setOnClickListener(v -> {
@@ -373,22 +401,9 @@ public class MainActivity extends Activity {
         addWire(oled, "SCL", "GPIO 1");
         modeContainer.addView(oled);
 
-        LinearLayout tft = card();
-        tft.addView(sectionTitle("TFT ST7735S 80 × 160  •  SPI"));
-        addWire(tft, "GND", "GND");
-        addWire(tft, "VCC", "3V3");
-        addWire(tft, "SCL / SCK", "GPIO 4");
-        addWire(tft, "SDA / MOSI", "GPIO 6");
-        addWire(tft, "RES / RST", "GPIO 3");
-        addWire(tft, "DC", "GPIO 5");
-        addWire(tft, "CS", "GPIO 7");
-        addWire(tft, "BLK", "3V3*");
-        tft.addView(text("*BLK disambungkan ke 3V3 hanya bila sesuai spesifikasi modul. Pin SCL/SDA pada TFT adalah clock/data SPI, bukan I²C.", 11, MUTED, false));
-        modeContainer.addView(tft);
-
         LinearLayout caution = card();
         caution.addView(sectionTitle("CATATAN PEMASANGAN"));
-        caution.addView(text("• Gunakan GND bersama untuk ESP32, OLED, dan TFT.\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\n• Periksa pinout clone ESP32-C3 dan urutan pin pada modul TFT sebelum menyolder.\n• GPIO 4, 5, 6, dan 7 dipakai TFT; jangan gunakan pin itu untuk periferal lain secara bersamaan.", 12, MUTED, false));
+        caution.addView(text("• Satukan GND ESP32 dan OLED.\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\n• Periksa pinout clone ESP32-C3 dan urutan label pada modul OLED sebelum menyolder.\n• Firmware mencoba alamat I²C 0x3C dan 0x3D.", 12, MUTED, false));
         modeContainer.addView(caution);
 
         LinearLayout code = card();
@@ -486,15 +501,13 @@ public class MainActivity extends Activity {
         mapsIntent.setPackage("com.google.android.apps.maps");
         try {
             startActivity(mapsIntent);
-            robotPost("/api/nav", "state=external");
-            setStatus("Google Maps dibuka. TFT hanya menampilkan status navigasi eksternal.");
+            setStatus("Google Maps dibuka di HP. OLED tetap menampilkan ekspresi Mochi.");
         } catch (Exception mapsNotAvailable) {
             Uri webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
                     + Uri.encode(destination) + "&travelmode=driving&dir_action=navigate");
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, webUri));
-                robotPost("/api/nav", "state=external");
-                setStatus("Google Maps dibuka melalui browser. Data belokan tidak diteruskan ke TFT.");
+                setStatus("Google Maps dibuka melalui browser. Data belokan tidak dikirim ke OLED.");
             } catch (Exception e) {
                 setStatus("Google Maps/browser tidak dapat dibuka: " + e.getMessage());
             }
@@ -545,11 +558,10 @@ public class MainActivity extends Activity {
                 }
                 JSONObject json = new JSONObject(response.toString());
                 String message = "Terhubung • v" + json.optString("v", "?")
-                        + " • TFT: " + (json.optInt("tft", 0) == 1 ? "siap" : "tidak terdeteksi")
-                        + " • Klien: " + json.optInt("klien", 0);
+                        + " • OLED • Klien: " + json.optInt("klien", 0);
                 runOnUiThread(() -> {
                     robotText.setText(message);
-                    networkHint.setText("Jalur lokal ke robot ditemukan. Kamu bisa membuka mode Kontrol OLED.");
+                    networkHint.setText("Jalur lokal ke Mochi ditemukan. Panel ekspresi dan GPX siap digunakan.");
                     setStatus("Koneksi ke Mochi berhasil.");
                 });
             } catch (Exception e) {
