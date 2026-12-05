@@ -605,7 +605,11 @@ public class MainActivity extends Activity {
                 || originalColor == 0xFFE0EAE7 || originalColor == 0xFFD6E2EE
                 || originalColor == 0xFFE4F5F2) return activePalette.text;
         if (originalColor == MUTED || originalColor == 0xFF909AAA) return activePalette.muted;
-        if (originalColor == ACCENT || originalColor == CORAL || originalColor == MINT) {
+        if (originalColor == ACCENT || originalColor == CORAL || originalColor == MINT
+                || originalColor == 0xFFA93D74 || originalColor == 0xFF087F9C
+                || originalColor == 0xFF477C36 || originalColor == 0xFF94602D
+                || originalColor == 0xFFF5B4D5 || originalColor == 0xFF83DDF2
+                || originalColor == 0xFFB1DC91 || originalColor == 0xFFFFD18A) {
             return activePalette.accent;
         }
         return originalColor;
@@ -2634,6 +2638,7 @@ public class MainActivity extends Activity {
             }
             canvas.drawPath(path,routePaint);
             GpxPoint first=route.get(0), last=route.get(route.size()-1);
+            pointPaint.setColor(activePalette == null ? 0xFF63D7B0 : activePalette.routeStart);
             canvas.drawCircle(left+(float)((first.lon-minLon)*scale),
                     top+drawnH-(float)((first.lat-minLat)*scale),dp(5),pointPaint);
             pointPaint.setColor(activePalette == null ? 0xFFFFA76A : activePalette.routeEnd);
