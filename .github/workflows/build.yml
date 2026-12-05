@@ -52,7 +52,6 @@ jobs:
           arduino-cli core install esp32:esp32
           arduino-cli lib update-index
           arduino-cli lib install "Adafruit GFX Library"
-          arduino-cli lib install "Adafruit ST7735 and ST7789 Library"
           arduino-cli lib install "Adafruit SSD1306"
       - name: Compile sketch
         run: |
