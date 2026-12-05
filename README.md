@@ -23,7 +23,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **2.9.0**  
+Versi aplikasi: **3.0.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
@@ -58,13 +58,17 @@ Importer membaca `trkpt`, lalu `rtept`, dan menggunakan `wpt` sebagai fallback. 
 
 Pelacakan GPS berjalan selama aplikasi berada di depan. Saat aplikasi pindah ke latar belakang atau layar terkunci, pembaruan GPS dijeda; buka kembali aplikasi untuk melanjutkan. Izin lokasi diminta ketika pengguna memulai pelacakan GPX.
 
-## Google Maps eksternal
+## Google Maps dan riwayat perjalanan
 
-Google Maps mengelola navigasi di HP. Mochi Buddy tidak membaca feed petunjuk belokan dari intent pembuka Google Maps.
+Google Maps tetap berjalan sebagai aplikasi eksternal dan tidak mengirim ringkasan belokan ke Mochi Buddy. Saat navigasi dimulai dari MOBOT, aplikasi meminta izin lokasi lalu menjalankan layanan foreground untuk merekam titik GPS ke file GPX lokal di HP. Rekaman dapat dihentikan dari aplikasi MOBOT atau notifikasi perekaman. Riwayat menampilkan waktu, jarak perkiraan, dan durasi; file berusia lebih dari 30 hari dibersihkan otomatis. Jika izin lokasi ditolak, Google Maps tetap dapat dibuka tetapi riwayat trip tidak direkam.
+
+Pelacakan GPX juga menyimpan jejak GPS aktual selama layanan aktif. Petunjuk arah GPX pada OLED tetap memerlukan layar MOBOT berada di depan sesuai batasan pelacak navigasi yang sudah ada; layanan perekam riwayat berjalan terpisah.
+
+Riwayat trip bersifat lokal di perangkat, tidak diunggah ke cloud. Akurasi jarak bergantung pada kualitas sinyal GPS dan izin lokasi yang diberikan.
 
 ## Koneksi
 
-ESP32 membuat hotspot `Mochi-XXXX` di `192.168.4.1`; sandi bawaan `mochi1234` jika belum diubah. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
+ESP32 membuat hotspot `mobo` di `192.168.4.1`; sandi bawaan `12121212`. Pengaturan default lama `Mochi-XXXX` / `mochi1234` dimigrasikan saat firmware pertama kali dijalankan; SSID dan sandi kustom pengguna dipertahankan. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
 
 ## Build dan pemasangan
 

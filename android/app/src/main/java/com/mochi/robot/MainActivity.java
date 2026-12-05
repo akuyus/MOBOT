@@ -48,6 +48,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -63,6 +64,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Date;
 import java.text.SimpleDateFormat;
@@ -77,6 +79,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
+    private static final int REQ_MAP_LOCATION = 5103;
     private static final long MAX_GPX_BYTES = 10L * 1024L * 1024L;
     private static final int BG = 0xFF0C0E13;
     private static final int CARD = 0xFF191E28;
@@ -129,6 +132,10 @@ public class MainActivity extends Activity {
     private double gpxTotalMeters = 0;
     private TextView gpxInfo;
     private GpxPreviewView gpxPreview;
+    private LinearLayout tripHistoryItems;
+    private TextView tripRecordStatus;
+    private Button tripFinishButton;
+    private String pendingMapDestination = "";
     private LocationManager locationManager;
     private LocationListener gpxLocationListener;
     private boolean gpxTracking = false;
@@ -241,6 +248,24 @@ public class MainActivity extends Activity {
         final double amplitude;
         final double duration;
         switch (effect) {
+            case SFX_THEME_EXPRESSION:
+                frequencies = new double[]{698.46, 880.0, 1046.5};
+                offsets = new double[]{0.0, 0.065, 0.13};
+                amplitude = 0.060;
+                duration = 0.34;
+                break;
+            case SFX_THEME_ROAD:
+                frequencies = new double[]{440.0, 554.37, 659.25};
+                offsets = new double[]{0.0, 0.045, 0.105};
+                amplitude = 0.055;
+                duration = 0.32;
+                break;
+            case SFX_THEME_NATURE:
+                frequencies = new double[]{523.25, 659.25, 783.99};
+                offsets = new double[]{0.0, 0.075, 0.15};
+                amplitude = 0.055;
+                duration = 0.36;
+                break;
             case SFX_HAPPY:
                 frequencies = new double[]{784.0, 988.0, 1174.7};
                 offsets = new double[]{0.0, 0.055, 0.11};
@@ -320,7 +345,11 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        AvatarView avatar = new AvatarView(this);
+        ImageView avatar = new ImageView(this);
+        avatar.setImageResource(R.drawable.ic_launcher_photo);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(roundRect(0xFF1B333D, 0xFF8AEAFF, 18));
+        avatar.setClipToOutline(true);
         header.addView(avatar, new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout heading = new LinearLayout(this);
         heading.setOrientation(LinearLayout.VERTICAL);
@@ -355,7 +384,12 @@ public class MainActivity extends Activity {
         heroCopy.addView(petGreeting);
         heroCopy.addView(text("Ekspresi • Perawatan • Navigasi • Petualangan", 12, 0xFFE0EAE7, false));
         hero.addView(heroCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        hero.addView(new MochiMascotView(this), new LinearLayout.LayoutParams(dp(112), dp(108)));
+        ImageView heroPhoto = new ImageView(this);
+        heroPhoto.setImageResource(R.drawable.ic_launcher_photo);
+        heroPhoto.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        heroPhoto.setBackground(roundRect(0xFF243A45, 0xFF8AEAFF, 18));
+        heroPhoto.setClipToOutline(true);
+        hero.addView(heroPhoto, new LinearLayout.LayoutParams(dp(112), dp(108)));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLp.topMargin = dp(14);
@@ -397,7 +431,7 @@ public class MainActivity extends Activity {
         robotText = text("Belum terhubung", 12, MUTED, false);
         robotText.setPadding(0, dp(8), 0, dp(2));
         connection.addView(robotText);
-        networkHint = text("Sambungkan HP ke Wi-Fi Mochi-XXXX. Tulisan “Tanpa internet” pada Wi-Fi adalah normal.", 11, MUTED, false);
+        networkHint = text("Sambungkan HP ke Wi-Fi mobo dengan sandi 12121212. Tulisan “Tanpa internet” pada Wi-Fi adalah normal.", 11, MUTED, false);
         networkHint.setPadding(0, dp(4), 0, 0);
         connection.addView(networkHint);
         deviceSummary = text("Dashboard robot akan tampil setelah koneksi berhasil.", 11, 0xFFD6E2EE, false);
@@ -435,6 +469,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMode(String mode) {
+        String previousMode = activeMode;
         activeMode = mode;
         showingGuide = false;
         bindProcessToNetwork(null);
@@ -454,6 +489,11 @@ public class MainActivity extends Activity {
         else if ("navigation".equals(mode)) showNavigationMode();
         else showGpxMode();
         modeContainer.animate().alpha(1f).translationY(0f).setDuration(230).start();
+        if (!previousMode.equals(mode)) {
+            if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
+            else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
+            else playSfx(SFX_THEME_EXPRESSION);
+        }
     }
 
     private void showNavigationMode() {
@@ -484,15 +524,132 @@ public class MainActivity extends Activity {
             }
             hideKeyboard();
             saveRobotHost();
-            openGoogleMaps(destination);
+            beginGoogleMapsNavigation(destination);
         });
-        stop.setOnClickListener(v -> setStatus("Tutup navigasi langsung dari aplikasi Google Maps."));
+        stop.setOnClickListener(v -> {
+            stopTripRecording();
+            setStatus("Perekaman perjalanan dihentikan. File GPX disimpan di riwayat lokal.");
+        });
         modeContainer.addView(navCard);
 
         LinearLayout info = card();
         info.addView(sectionTitle("LAYAR ROBOT"));
         info.addView(text("OLED tetap menampilkan wajah Mochi. Untuk arah dan jarak ke titik rute berikutnya pada OLED, impor GPX di bagian Maps GPX.", 12, MUTED, false));
         modeContainer.addView(info);
+        addTripHistoryCard();
+    }
+
+    private void beginGoogleMapsNavigation(String destination) {
+        if (!hasLocationPermission()) {
+            pendingMapDestination = destination;
+            requestPermissions(new String[]{
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_MAP_LOCATION);
+            return;
+        }
+        openGoogleMaps(destination);
+    }
+
+    private void startTripRecording(String title) {
+        if (!hasLocationPermission()) return;
+        try {
+            Intent service = new Intent(this, TripRecorderService.class);
+            service.setAction(TripRecorderService.ACTION_START);
+            service.putExtra(TripRecorderService.EXTRA_TITLE, title);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("trip_recording", true)
+                    .putString("trip_recording_title", title)
+                    .putLong("trip_recording_started_at", System.currentTimeMillis())
+                    .apply();
+            setStatus("Mochi mulai merekam perjalanan secara lokal. Rekaman tetap berjalan saat Google Maps terbuka.");
+        } catch (Exception e) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("trip_recording", false).apply();
+            setStatus("Perekam perjalanan tidak dapat dimulai: " + e.getMessage());
+        }
+    }
+
+    private void stopTripRecording() {
+        try { stopService(new Intent(this, TripRecorderService.class)); } catch (Exception ignored) { }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("trip_recording", false).apply();
+        if (tripRecordStatus != null) tripRecordStatus.setText("Menyimpan dan menutup perjalanan…");
+        mainHandler.postDelayed(this::refreshTripHistory, 700L);
+    }
+
+    private void addTripHistoryCard() {
+        LinearLayout history = card();
+        history.addView(sectionTitle("RIWAYAT PERJALANAN • 30 HARI"));
+        history.addView(text("Trip disimpan sebagai file GPX di HP ini. MOBOT merekam jejak GPS ketika Google Maps atau pelacakan GPX berjalan; aplikasi eksternal Google Maps tidak mengirim ringkasan belokan ke MOBOT.", 11, MUTED, false));
+        tripRecordStatus = text("", 12, 0xFFE4F5F2, true);
+        tripRecordStatus.setPadding(0, dp(10), 0, dp(8));
+        history.addView(tripRecordStatus);
+        tripFinishButton = button("SELESAI & SIMPAN PERJALANAN", true);
+        history.addView(tripFinishButton, matchHeight(dp(44)));
+        tripFinishButton.setOnClickListener(v -> stopTripRecording());
+        tripHistoryItems = new LinearLayout(this);
+        tripHistoryItems.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams itemsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        itemsLp.topMargin = dp(10);
+        history.addView(tripHistoryItems, itemsLp);
+        Button clear = button("HAPUS SEMUA RIWAYAT", false);
+        LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
+        clearLp.topMargin = dp(10);
+        history.addView(clear, clearLp);
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Hapus riwayat perjalanan?")
+                .setMessage("Semua file perjalanan yang sudah selesai dan berumur maksimal 30 hari akan dihapus dari HP ini. Perekaman yang sedang berjalan tidak dihentikan.")
+                .setNegativeButton("BATAL", null)
+                .setPositiveButton("HAPUS", (dialog, which) -> {
+                    TripHistoryStore.deleteAll(this);
+                    refreshTripHistory();
+                    toast("Riwayat perjalanan dihapus.");
+                }).show());
+        modeContainer.addView(history);
+        refreshTripHistory();
+    }
+
+    private void refreshTripHistory() {
+        if (tripHistoryItems == null || tripRecordStatus == null || tripFinishButton == null) return;
+        boolean recording = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("trip_recording", false);
+        tripRecordStatus.setText(recording
+                ? "● Sedang merekam • " + getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getString("trip_recording_title", "Perjalanan Mochi")
+                : "Tidak ada perjalanan yang sedang direkam.");
+        tripFinishButton.setVisibility(recording ? View.VISIBLE : View.GONE);
+        tripHistoryItems.removeAllViews();
+        List<TripHistoryStore.Trip> trips = TripHistoryStore.list(this);
+        if (trips.isEmpty()) {
+            tripHistoryItems.addView(text("Belum ada trip tersimpan. Setelah perjalanan direkam dan dihentikan, ringkasannya akan muncul di sini.", 11, MUTED, false));
+            return;
+        }
+        for (TripHistoryStore.Trip trip : trips) {
+            String date = new SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault())
+                    .format(new Date(trip.startedAt));
+            String distance = trip.distanceMeters >= 1000.0
+                    ? String.format(Locale.getDefault(), "%.2f km", trip.distanceMeters / 1000.0)
+                    : String.format(Locale.getDefault(), "%.0f m", trip.distanceMeters);
+            long seconds = Math.max(0L, (trip.finishedAt - trip.startedAt) / 1000L);
+            String duration = String.format(Locale.getDefault(), "%d j %02d m",
+                    seconds / 3600L, (seconds % 3600L) / 60L);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(11), dp(10), dp(11), dp(10));
+            row.setBackground(roundRect(0xFF202B38, 0xFF34495A, 13));
+            row.addView(text(trip.title, 13, Color.WHITE, true));
+            TextView meta = text(date + "  •  " + distance + "  •  " + duration, 11, MUTED, false);
+            LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            metaLp.topMargin = dp(4);
+            row.addView(meta, metaLp);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(7);
+            tripHistoryItems.addView(row, rowLp);
+        }
     }
 
     private void showOledMode() {
@@ -1008,6 +1165,7 @@ public class MainActivity extends Activity {
         explain.addView(text("Maksimal ukuran file 10 MB. File diproses lokal di HP, bukan diunggah ke server atau disimpan di ESP32. Robot hanya menerima arah kompas, jarak, dan nomor titik berikutnya. Pratinjau berupa garis rute offline, bukan peta jalan. Biarkan aplikasi tetap terbuka saat mengikuti rute.", 12, MUTED, false));
         modeContainer.addView(routeCard);
         modeContainer.addView(explain);
+        addTripHistoryCard();
     }
 
     private void openGpxPicker() {
@@ -1074,6 +1232,7 @@ public class MainActivity extends Activity {
             if (selected.size() < 2) throw new IOException("File GPX tidak memiliki minimal dua titik rute.");
             stopGpxLocationUpdates();
             gpxTracking = false;
+            stopTripRecording();
             robotPost("/api/gpx", "state=stopped");
             gpxPoints.clear();
             int step = Math.max(1, (int) Math.ceil(selected.size() / 4000.0));
@@ -1181,6 +1340,7 @@ public class MainActivity extends Activity {
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, gpxLocationListener);
             gpxLocationUpdatesRegistered = true;
             gpxLastSentMillis = 0;
+            startTripRecording("GPX • " + (gpxName.isEmpty() ? "Rute GPX" : gpxName));
             setStatus("Mengikuti rute GPX melalui GPS HP…");
         } catch (SecurityException e) {
             gpxTracking = false;
@@ -1202,6 +1362,7 @@ public class MainActivity extends Activity {
         gpxTracking = false;
         stopGpxLocationUpdates();
         robotPost("/api/gpx", "state=stopped");
+        stopTripRecording();
         if (gpxInfo != null && !gpxPoints.isEmpty()) gpxInfo.setText(describeGpxRoute() + "\nPelacakan dihentikan.");
         setStatus("Pelacakan GPX dihentikan.");
     }
@@ -1228,6 +1389,7 @@ public class MainActivity extends Activity {
             gpxTracking = false;
             stopGpxLocationUpdates();
             robotPost("/api/gpx", "state=completed");
+            stopTripRecording();
             if (gpxInfo != null) gpxInfo.setText(describeGpxRoute() + "\nRute selesai 🎉");
             setStatus("Rute GPX selesai.");
             return;
@@ -1271,6 +1433,17 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_MAP_LOCATION) {
+            String destination = pendingMapDestination;
+            pendingMapDestination = "";
+            if (!destination.isEmpty()) {
+                if (!hasLocationPermission()) {
+                    setStatus("Izin lokasi ditolak. Google Maps tetap dibuka, tetapi MOBOT tidak merekam perjalanan.");
+                }
+                openGoogleMaps(destination);
+            }
+            return;
+        }
         if (requestCode == REQ_GPX_LOCATION) {
             if (hasLocationPermission()) {
                 gpxTracking = true;
@@ -1286,6 +1459,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
+        refreshTripHistory();
     }
 
     @Override
@@ -1423,8 +1597,9 @@ public class MainActivity extends Activity {
     }
 
     private void openGoogleMaps(String destination) {
-        // Google Maps eksternal hanya menerima tujuan melalui Intent; tidak ada feed belokan balik.
+        // Google Maps eksternal tidak mengirim ringkasan trip; MOBOT merekam jejak GPS sendiri.
         bindProcessToNetwork(null);
+        if (hasLocationPermission()) startTripRecording("Google Maps • " + destination);
         Uri navigationUri = Uri.parse("google.navigation:q=" + Uri.encode(destination) + "&mode=d");
         Intent mapsIntent = new Intent(Intent.ACTION_VIEW, navigationUri);
         mapsIntent.setPackage("com.google.android.apps.maps");
@@ -1440,6 +1615,7 @@ public class MainActivity extends Activity {
                 playSfx(SFX_NAVIGATION);
                 setStatus("Google Maps dibuka melalui browser. Data belokan tidak dikirim ke OLED.");
             } catch (Exception e) {
+                stopTripRecording();
                 playSfx(SFX_ERROR);
                 setStatus("Google Maps/browser tidak dapat dibuka: " + e.getMessage());
             }
@@ -1596,14 +1772,14 @@ public class MainActivity extends Activity {
 
     private String connectionHelpText(String details) {
         return "Jalur ke 192.168.4.1 tidak ditemukan. IP Wi-Fi HP saat ini: " + details
-                + ". Sambungkan HP ke hotspot Mochi-XXXX (sandi bawaan mochi1234), lalu pilih Tetap terhubung meski tanpa internet. IP HP biasanya menjadi 192.168.4.x.";
+                + ". Sambungkan HP ke hotspot mobo (sandi 12121212), lalu pilih Tetap terhubung meski tanpa internet. IP HP biasanya menjadi 192.168.4.x.";
     }
 
     private String connectionHelpHtml(String details) {
         return "<html><meta name='viewport' content='width=device-width, initial-scale=1'><body style='font-family:sans-serif;background:#111722;color:#fff;padding:22px'>"
                 + "<h2>HP belum berada di jaringan Mochi</h2><p>Alamat Wi-Fi HP saat ini: <b>"
-                + details + "</b></p><p>1. Buka pengaturan Wi-Fi Android.</p><p>2. Sambungkan ke hotspot <b>Mochi-XXXX</b>.</p>"
-                + "<p>3. Sandi bawaan: <b>mochi1234</b>.</p><p>4. Pilih <b>Tetap terhubung</b> walau jaringan tidak memiliki internet.</p>"
+                + details + "</b></p><p>1. Buka pengaturan Wi-Fi Android.</p><p>2. Sambungkan ke hotspot <b>mobo</b>.</p>"
+                + "<p>3. Sandi: <b>12121212</b>.</p><p>4. Pilih <b>Tetap terhubung</b> walau jaringan tidak memiliki internet.</p>"
                 + "<p>5. Kembali ke aplikasi lalu tekan <b>Muat Ulang Panel</b>.</p><p>Hotspot Mochi menggunakan alamat 192.168.4.1.</p></body></html>";
     }
 

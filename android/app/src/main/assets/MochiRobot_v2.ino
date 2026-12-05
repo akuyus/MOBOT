@@ -7,7 +7,7 @@
 
   Pemakaian singkat
    - Robot hidup -> mata terbuka -> sekitar 2 detik kemudian layar menampilkan nama WiFi,
-     sandi, dan alamat (bawaan: Mochi-XXXX / mochi1234 / 192.168.4.1).
+     sandi, dan alamat (bawaan: mobo / 12121212 / 192.168.4.1).
    - iPhone: Pengaturan > WiFi > Mochi-XXXX, lalu Safari ke http://192.168.4.1
    - Tombol BOOT: ketuk = kaget | tahan = senang | tahan 3 dtk = WiFi hidup/mati | tahan 10 dtk = reset
    - WiFi mati sendiri setelah 10 menit ditinggal (atur di halaman) supaya baterai awet.
@@ -83,8 +83,8 @@ struct Pengaturan {
   bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
   bool     petAktif       = true;  // kebutuhan dan mood otomatis bisa dimatikan dari aplikasi
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
-  char     ssid[16]       = "";    // kosong = otomatis "Mochi-XXXX"
-  char     sandi[16]      = "mochi1234";
+  char     ssid[16]       = "mobo"; // SSID hotspot default
+  char     sandi[16]      = "12121212";
 };
 Pengaturan cfg;
 
@@ -1217,10 +1217,9 @@ bool teksValid(const char *s, size_t minLen, size_t maxLen) {   // ASCII biasa, 
   return true;
 }
 
-void siapkanSsid() {                                  // nama WiFi bawaan unik per perangkat
+void siapkanSsid() {                                  // SSID default Mochi
   if (teksValid(cfg.ssid, 1, 14)) return;
-  uint64_t mac = ESP.getEfuseMac();
-  snprintf(cfg.ssid, sizeof cfg.ssid, "Mochi-%02X%02X", (unsigned)((mac >> 32) & 0xFF), (unsigned)((mac >> 40) & 0xFF));
+  snprintf(cfg.ssid, sizeof cfg.ssid, "mobo");
 }
 
 void rapikanPengaturan() {                            // pastikan semua nilai berada di rentang aman
@@ -1234,7 +1233,7 @@ void rapikanPengaturan() {                            // pastikan semua nilai be
   cfg.wifiMenit    = klemInt(cfg.wifiMenit, 0, 240);
   const uint64_t maskValid = (1ULL << JUMLAH_EFEK) - 1ULL;
   cfg.maskIdle &= maskValid;
-  if (!teksValid(cfg.sandi, 8, 14)) snprintf(cfg.sandi, sizeof cfg.sandi, "mochi1234");
+  if (!teksValid(cfg.sandi, 8, 14)) snprintf(cfg.sandi, sizeof cfg.sandi, "12121212");
   siapkanSsid();
 }
 
@@ -1254,9 +1253,22 @@ void muatPengaturan() {
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
   String s = prefs.getString("ssid", "");
   String p = prefs.getString("sandi", "");
-  snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
-  if (p.length()) snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+  bool migrateDefaults = false;
+  // Hanya nilai default lama yang dimigrasikan; kredensial kustom tetap dipertahankan.
+  if (s.length() == 0 || s.startsWith("Mochi-")) {
+    snprintf(cfg.ssid, sizeof cfg.ssid, "mobo");
+    migrateDefaults = true;
+  } else {
+    snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
+  }
+  if (p.length() == 0 || p == "mochi1234") {
+    snprintf(cfg.sandi, sizeof cfg.sandi, "12121212");
+    migrateDefaults = true;
+  } else {
+    snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+  }
   rapikanPengaturan();
+  if (migrateDefaults) simpanPengaturan();
 }
 
 void simpanPengaturan() {
