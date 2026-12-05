@@ -21,9 +21,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
-import androidx.fragment.app.FragmentActivity;
-
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -36,7 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends FragmentActivity {
+public class MainActivity extends android.app.Activity {
     private static final String PREFS = "mochi_control";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
