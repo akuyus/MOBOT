@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private ToneGenerator sfxTone;
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
+    private ScrollView mainScroll;
     private Button soundButton;
     private IntroOverlay introOverlay;
 
@@ -211,6 +212,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
+        mainScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BG);
 
@@ -331,6 +333,11 @@ public class MainActivity extends Activity {
         modeContainer.removeAllViews();
         modeContainer.setAlpha(0f);
         modeContainer.setTranslationY(dp(10));
+        int themeBase = "navigation".equals(mode) ? 0xFF101E30
+                : ("gpx".equals(mode) ? 0xFF13251F : 0xFF201B2B);
+        if (mainScroll != null) mainScroll.setBackgroundColor(themeBase);
+        modeContainer.addView(new ModeThemeView(this, mode), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(142)));
         if ("expression".equals(mode)) showOledMode();
         else if ("navigation".equals(mode)) showNavigationMode();
         else showGpxMode();
@@ -1157,8 +1164,95 @@ public class MainActivity extends Activity {
     }
 
     private void styleTab(Button target, boolean selected) {
-        target.setBackground(roundRect(selected ? ACCENT : 0xFF252C38, 0xFF4B5668, 13));
-        target.setTextColor(selected ? 0xFF171A20 : Color.WHITE);
+        int active = target == mapsTab ? 0xFF8BC7FF
+                : (target == gpxTab ? 0xFF9AD7A5 : 0xFFF0B7D2);
+        int stroke = target == mapsTab ? 0xFF477AA5
+                : (target == gpxTab ? 0xFF477B58 : 0xFF8A5876);
+        target.setBackground(roundRect(selected ? active : 0xFF252C38,
+                selected ? stroke : 0xFF4B5668, 13));
+        target.setTextColor(selected ? 0xFF17202A : Color.WHITE);
+    }
+
+    private final class ModeThemeView extends View {
+        private final String mode;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ModeThemeView(Context context, String mode) {
+            super(context);
+            this.mode = mode;
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
+
+        private void fill(Canvas c, int color) {
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w = getWidth(), h = getHeight();
+            boolean road = "navigation".equals(mode);
+            boolean nature = "gpx".equals(mode);
+            int top = road ? 0xFF17334D : (nature ? 0xFF173D35 : 0xFF38263D);
+            int bottom = road ? 0xFF315B76 : (nature ? 0xFF416D4C : 0xFF81516A);
+            paint.setShader(new LinearGradient(0, 0, w, h,
+                    new int[]{top, bottom}, null, Shader.TileMode.CLAMP));
+            c.drawRoundRect(0, 0, w, h, dp(20), dp(20), paint);
+            paint.setShader(null);
+
+            if (road) {
+                // Distant city silhouettes and a winding road.
+                fill(c, 0x553D5267);
+                for (int i=0;i<7;i++) {
+                    float x=dp(150+i*33), bh=dp(25+(i%3)*12);
+                    c.drawRect(x,h-dp(25)-bh,x+dp(23),h-dp(25),paint);
+                    fill(c,0x557EA6BD);
+                    for(int j=0;j<2;j++) c.drawRect(x+dp(5+j*9),h-dp(19)-bh,x+dp(9+j*9),h-dp(13)-bh,paint);
+                    fill(c,0x553D5267);
+                }
+                Path roadPath=new Path();
+                roadPath.moveTo(w*0.62f,h);
+                roadPath.cubicTo(w*0.57f,h*0.72f,w*0.78f,h*0.64f,w*0.72f,h*0.39f);
+                roadPath.lineTo(w*0.82f,h*0.39f);
+                roadPath.cubicTo(w*0.91f,h*0.67f,w*0.72f,h*0.78f,w*0.78f,h);
+                roadPath.close();
+                fill(c,0xFF26313D); c.drawPath(roadPath,paint);
+                paint.setColor(0xFFFFD98A); paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(2)); paint.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(8),dp(7)},0));
+                Path center=new Path(); center.moveTo(w*0.70f,h); center.cubicTo(w*0.64f,h*0.72f,w*0.82f,h*0.65f,w*0.77f,h*0.40f);
+                c.drawPath(center,paint); paint.setPathEffect(null); paint.setStyle(Paint.Style.FILL);
+                drawThemeText(c,"GOOGLE MAPS","Jelajahi jalanan kota",0xFFEAF5FF);
+            } else if (nature) {
+                // Layered mountain silhouettes, pines and a winding trail.
+                fill(c,0xFF315B48);
+                Path m1=new Path();m1.moveTo(w*0.28f,h*0.78f);m1.lineTo(w*0.53f,h*0.15f);m1.lineTo(w*0.79f,h*0.78f);m1.close();c.drawPath(m1,paint);
+                fill(c,0xFF78977A);
+                Path snow=new Path();snow.moveTo(w*0.46f,h*0.33f);snow.lineTo(w*0.53f,h*0.15f);snow.lineTo(w*0.61f,h*0.35f);snow.lineTo(w*0.55f,h*0.31f);snow.lineTo(w*0.51f,h*0.37f);snow.close();c.drawPath(snow,paint);
+                fill(c,0xFF244637);
+                Path m2=new Path();m2.moveTo(w*0.50f,h*0.80f);m2.lineTo(w*0.77f,h*0.31f);m2.lineTo(w*1.03f,h*0.80f);m2.close();c.drawPath(m2,paint);
+                for(int i=0;i<5;i++){float x=dp(155+i*31),y=h*0.77f-(i%2)*dp(8);fill(c,0xFF183D32);Path tree=new Path();tree.moveTo(x,y-dp(37));tree.lineTo(x-dp(13),y-dp(10));tree.lineTo(x-dp(5),y-dp(10));tree.lineTo(x-dp(16),y+dp(5));tree.lineTo(x+dp(16),y+dp(5));tree.lineTo(x+dp(5),y-dp(10));tree.lineTo(x+dp(13),y-dp(10));tree.close();c.drawPath(tree,paint);}
+                paint.setColor(0xFFE5C98D);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(3));
+                Path trail=new Path();trail.moveTo(w*0.70f,h);trail.cubicTo(w*0.58f,h*0.76f,w*0.84f,h*0.67f,w*0.72f,h*0.48f);c.drawPath(trail,paint);paint.setStyle(Paint.Style.FILL);
+                drawThemeText(c,"MAPS VIA GPX","Jelajah alam & pegunungan",0xFFF0F8E9);
+            } else {
+                // Soft dreamy backdrop with floating stars and Mochi mascot.
+                fill(c,0x338FE7C8); c.drawCircle(w*0.79f,h*0.48f,dp(54),paint);
+                fill(c,0x55F7D6A7); c.drawCircle(w*0.79f,h*0.48f,dp(37),paint);
+                drawMochi(c,w*0.79f,h*0.52f,0.82f,SystemClock.uptimeMillis()/230.0f);
+                drawSparkle(c,w*0.60f,h*0.24f,dp(7),0xFFFFE7A8);
+                drawSparkle(c,w*0.94f,h*0.25f,dp(5),0xFFFFD1E2);
+                drawThemeText(c,"MOCHI EXPRESSIONS","Ekspresi, mood & kebutuhan",0xFFFFF1F6);
+            }
+            if(isShown()) postInvalidateDelayed(120);
+        }
+
+        private void drawThemeText(Canvas c,String title,String subtitle,int color) {
+            paint.setColor(color);paint.setTypeface(Typeface.create("sans-serif-rounded",Typeface.BOLD));
+            paint.setTextSize(dp(16));c.drawText(title,dp(17),dp(43),paint);
+            paint.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+            paint.setTextSize(dp(11));paint.setColor(0xFFE0E7EF);c.drawText(subtitle,dp(18),dp(64),paint);
+            paint.setColor(0xAAFFFFFF);paint.setTextSize(dp(9));c.drawText("MOBOT  •  PILIHAN MODE",dp(18),dp(85),paint);
+        }
     }
 
     private TextView text(String value, int size, int color, boolean bold) {
