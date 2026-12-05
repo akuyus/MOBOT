@@ -613,7 +613,7 @@ public class MainActivity extends Activity {
         LinearLayout introCard = card();
         introCard.addView(sectionTitle("GALERI EKSPRESI MOCHI"));
         introCard.addView(text(
-                "Pilih wajah untuk menampilkan animasi langsung pada OLED. Ada 27 ekspresi yang bisa dipanggil kapan saja.",
+                "Pilih wajah untuk menampilkan animasi langsung pada OLED. Ada 40 ekspresi aktif yang bisa dipanggil kapan saja; empat perilaku tambahan muncul otomatis saat Mochi mengantuk atau tidur.",
                 12, MUTED, false));
         Button random = button("✦  KEJUTKAN AKU — EKSPRESI ACAK", true);
         LinearLayout.LayoutParams randomLp = matchHeight(dp(44));
@@ -1468,7 +1468,7 @@ public class MainActivity extends Activity {
         String message = "MOCHI BUDDY — ROBOT COMPANION\n\n"
                 + "Pendamping personal untuk merawat dan mengendalikan Mochi. Aplikasi ini bekerja secara lokal dengan ESP32-C3 SuperMini melalui Wi-Fi robot.\n\n"
                 + "FITUR UTAMA\n"
-                + "• Galeri 27 ekspresi OLED, favorit, dan riwayat ekspresi\n"
+                + "• Galeri 40 ekspresi aktif OLED plus 4 perilaku fase tidur, favorit, dan riwayat ekspresi\n"
                 + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas lokal\n"
                 + "• Timer istirahat sederhana di dalam aplikasi\n"
                 + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\n"
