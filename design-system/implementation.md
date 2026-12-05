@@ -9,14 +9,15 @@
 
 ## Current implementation update (mode themes)
 
-The first native theme slice is now applied: Home, Maps, GPX and History each have a distinct dark-first palette; the native app has a dedicated fourth History destination; app cards, action buttons, tabs, text fields and GPX trace use the active palette; Maps and GPX no longer duplicate the history list inside their own screens. A distinct History earcon is also added. This is a first slice, not a complete Material 3 migration.
+The native app now includes four mode-specific Light and Dark palettes (Mochi Garden, Midnight Transit, Fern Trail and Warm Archive), with the selected scheme saved locally. A custom header control slides its sun/moon glyph between the two states, and status/navigation bars, cards, buttons, tabs, inputs, hero surface, text and GPX preview follow the selected scheme. System animator-duration settings can suppress the motion. Maps and GPX no longer duplicate the history list inside their own screens. A distinct History earcon is also added. Full Material 3 component migration remains a later phase.
 
 ## Recommended implementation sequence
 
 ### Phase 1 — Tokens and theme foundation (partially applied)
-- Four dark-first mode palettes and the fourth History destination are implemented in Java Views.
+- Four mode-specific Light/Dark palettes and the fourth History destination are implemented in Java Views.
+- The selected scheme is persisted in app preferences; the header theme control has a sliding sun/moon glyph.
 - Resource-level semantic tokens and shared native spacing resources are added.
-- Next: add a user-selectable global Light/Dark setting while retaining each mode's identity.
+- Next: refine remaining one-off legacy surfaces and migrate repeated controls to Material 3 components.
 - Add `colors.xml` values derived from `tokens.json`.
 - Add `dimens.xml` for spacing, shapes, touch targets and app bar dimensions.
 - Add semantic style names; do not repeat hex values in Java view-builder methods.
