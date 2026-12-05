@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans-serif-rounded</item>
-        <item name="android:colorAccent">#8CE2C5</item>
+        <item name="android:colorAccent">@color/mochi_primary</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">#0E171D</item>
-        <item name="android:navigationBarColor">#0E171D</item>
+        <item name="android:statusBarColor">@color/mochi_status_bar</item>
+        <item name="android:navigationBarColor">@color/mochi_background</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#0E171D</item>
+        <item name="android:windowBackground">@color/mochi_background</item>
     </style>
 </resources>
