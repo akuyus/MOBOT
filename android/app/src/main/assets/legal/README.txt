@@ -1,0 +1,1 @@
+For a distributable build, copy the official NOTICE.txt and LICENSES.txt from the Google Navigation SDK for Android distribution into this legal notices folder and expose them in an About/Legal Notices screen. They are not bundled in this source package because the SDK package could not be downloaded in this build environment.
