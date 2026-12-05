@@ -8,7 +8,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 
 - **Galeri ekspresi** — 40 ekspresi aktif dan 4 perilaku fase mengantuk/tidur (44 entri firmware), mencakup gerak mata, emosi, reaksi perawatan, dan aksi lucu. Ekspresi acak tersedia bersama favorit dan riwayat ekspresi terakhir.
 - **Favorit lokal** — tandai ekspresi dengan ikon bintang. Daftar favorit dan ekspresi terakhir disimpan di HP, tidak dikirim ke server.
-- **RNG yang tidak monoton** — pemilihan idle menggunakan bobot sesuai fase aktif/ngantuk/tidur, menghindari lima ekspresi terakhir, dan memberi variasi durasi setiap pemutaran. Kedipan, lirik, getaran mikro, arah gerak, dan jeda aksi juga memakai RNG.
+- **RNG yang tidak monoton** — pemilihan idle menggunakan bobot sesuai fase aktif/ngantuk/tidur, menghindari lima ekspresi terakhir, dan memberi variasi durasi setiap pemutaran. Kedipan, lirik, getaran mikro, arah gerak, dan jeda aksi juga memakai RNG. Reaksi saat bangun, ketukan BOOT, dielus, diberi makan/minum, dan diajak bermain juga diundi dari kumpulan respons yang sesuai konteks.
 - **Jurnal Mochi** — catatan lokal berisi aktivitas ekspresi, favorit, dan timer istirahat terakhir. Maksimal 12 entri ditampilkan/dipertahankan.
 - **Timer istirahat** — pilihan 5, 10, atau 15 menit dengan hitung mundur di dalam aplikasi. Timer ini bukan alarm latar belakang terjadwal; biarkan aplikasi tetap aktif.
 - **Kebutuhan dan mood** — simulasi lapar, haus, capek, kemarahan karena idle, serta tindakan makan/minum/bermain/istirahat.
