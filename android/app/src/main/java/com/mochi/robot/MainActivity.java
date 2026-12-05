@@ -2115,7 +2115,7 @@ public class MainActivity extends Activity {
             paint.setColor(thumb);
             canvas.drawCircle(centerX, centerY, diameter / 2f, paint);
             paint.setColor(glyph);
-            paint.setStrokeWidth(dp(1.6f));
+            paint.setStrokeWidth(dp(2));
             paint.setStrokeCap(Paint.Cap.ROUND);
 
             if (slideProgress < 0.5f) {
