@@ -640,6 +640,15 @@ public class MainActivity extends Activity {
                         "Petak umpet", "Loading", "Memindai", "Kedip sebelah"},
                 new String[]{"pusing", "mati", "glitch", "bersin", "menguap",
                         "ngumpet", "loading", "scan", "kedipsebelah"});
+        addExpressionGroup("🧠  MOOD HARIAN",
+                new String[]{"Bingung", "Curiga", "Mager", "Lapar", "Haus"},
+                new String[]{"bingung", "curiga", "mager", "lapar", "haus"});
+        addExpressionGroup("✨  EMOSI & REAKSI",
+                new String[]{"Bangga", "Semangat", "Cemas", "Jengkel", "Panik", "Kurang sehat"},
+                new String[]{"bangga", "semangat", "cemas", "jengkel", "panik", "sakit"});
+        addExpressionGroup("⚡  AKSI DINAMIS",
+                new String[]{"Kedip senyum", "Hiperaktif"},
+                new String[]{"kedipsenyum", "hiper"});
         addCompanionTools();
 
         LinearLayout sleepCard = card();
@@ -726,11 +735,13 @@ public class MainActivity extends Activity {
         String[] codes = {"celingak","mikir","penasaran","fokus","sinis","melamun","bola",
                 "kedipcepat","putarmata","senang","kaget","cinta","bintang","ketawa","malu",
                 "gugup","marah","sedih","pusing","mati","glitch","bersin","menguap","ngumpet",
-                "loading","scan","kedipsebelah"};
+                "loading","scan","kedipsebelah","bingung","bangga","semangat","cemas","jengkel",
+                "mager","kedipsenyum","panik","hiper","lapar","haus","sakit","curiga"};
         String[] labels = {"Celingak","Berpikir","Penasaran","Fokus","Sinis","Melamun","Ikuti bola",
                 "Kedip cepat","Putar mata","Senang","Kaget","Mata hati","Bintang","Ketawa","Malu",
                 "Gugup","Marah","Sedih","Pusing","Mata X","Glitch","Bersin","Menguap","Petak umpet",
-                "Loading","Memindai","Kedip sebelah"};
+                "Loading","Memindai","Kedip sebelah","Bingung","Bangga","Semangat","Cemas","Jengkel",
+                "Mager","Kedip senyum","Panik","Hiperaktif","Lapar","Haus","Kurang sehat","Curiga"};
         for (int i = 0; i < codes.length; i++) if (codes[i].equals(code)) return labels[i];
         return code;
     }
