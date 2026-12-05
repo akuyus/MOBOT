@@ -762,7 +762,7 @@ public class MainActivity extends Activity {
         String[] entries = saved.split("\\|");
         StringBuilder display = new StringBuilder();
         for (int i = 0; i < Math.min(6, entries.length); i++) {
-            if (i > 0) display.append('\\n');
+            if (i > 0) display.append('\n');
             display.append("• ").append(entries[i]);
         }
         journalSummary.setText(display.toString());
