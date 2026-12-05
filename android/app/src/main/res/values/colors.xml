@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mochi_primary">#83DDF2</color>
+    <color name="mochi_primary_container">#164B59</color>
+    <color name="mochi_secondary">#BAC6CB</color>
+    <color name="mochi_tertiary">#B1DC91</color>
+    <color name="mochi_error">#FFB4AB</color>
+    <color name="mochi_background">#0C0E13</color>
+    <color name="mochi_surface">#191E28</color>
+    <color name="mochi_on_surface">#E1E7EB</color>
+    <color name="mochi_outline">#8A959B</color>
+    <color name="mochi_status_bar">#0C0E13</color>
+</resources>
