@@ -150,6 +150,10 @@ check("local rest timer supports 5 10 and 15 minutes", "int[] options = {5, 10, 
 check("app version updated to 3.0.0", "versionCode 12" in gradle and "versionName '3.0.0'" in gradle)
 check("README documents Mochi Buddy profile and local extras", "Mochi Buddy" in (ROOT / "README.md").read_text(encoding="utf-8") and "Jurnal Mochi" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
+check("Material 3 dependency and Android 11 minimum SDK remain compatible", "com.google.android.material:material:1.13.0" in gradle and "minSdk 24" in gradle)
+check("wallpaper dynamic color is gated to Android 12 and newer", "Build.VERSION.SDK_INT < Build.VERSION_CODES.S" in main and "paletteForModeFallback(mode)" in main)
+check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)
+check("Android 11 emulator test is part of CI", "api-level: 30" in workflow and ":app:connectedDebugAndroidTest" in workflow and (ROOT / "android/app/src/androidTest/java/com/mochi/robot/Android11MaterialCompatibilityTest.java").exists())
 check("no Navigation SDK dependency", "com.google.android.libraries.navigation" not in gradle)
 check("no API key configuration in workflow", "MOCHI_MAPS_API_KEY" not in workflow)
 check("original sketch archive retained", (ROOT / "original-v1.0/mochi_robot/mochi_robot.ino").exists())
