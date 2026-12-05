@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
+    private static final long MAX_GPX_BYTES = 10L * 1024L * 1024L;
     private static final int BG = 0xFF0C0E13;
     private static final int CARD = 0xFF191E28;
     private static final int MUTED = 0xFFB6BECC;
@@ -92,6 +93,7 @@ public class MainActivity extends Activity {
 
     private final ArrayList<GpxPoint> gpxPoints = new ArrayList<>();
     private String gpxName = "";
+    private long gpxFileBytes = -1L;
     private double gpxTotalMeters = 0;
     private TextView gpxInfo;
     private GpxPreviewView gpxPreview;
@@ -369,9 +371,9 @@ public class MainActivity extends Activity {
     private void showGpxMode() {
         LinearLayout routeCard = card();
         routeCard.addView(sectionTitle("MAPS VIA GPX"));
-        routeCard.addView(text("Upload / impor file .gpx dari HP (Download, File, WhatsApp, atau Drive). Setelah dipilih, rute akan diperiksa dan pratinjaunya tampil di bawah.", 12, MUTED, false));
+        routeCard.addView(text("Pilih file .gpx dari Download, File, WhatsApp, atau Drive. MOBOT akan memvalidasi dokumen, memuat titik koordinat, dan menampilkan pratinjau rute sebelum GPS dimulai.", 12, MUTED, false));
 
-        Button choose = button("UPLOAD / IMPOR FILE GPX", true);
+        Button choose = button("UNGGAH FILE GPX DARI HP", true);
         routeCard.addView(choose, matchHeight(dp(46)));
         choose.setOnClickListener(v -> openGpxPicker());
 
@@ -401,7 +403,7 @@ public class MainActivity extends Activity {
 
         LinearLayout explain = card();
         explain.addView(sectionTitle("CARA KERJA GPX"));
-        explain.addView(text("Rute dibaca langsung dari file GPX. Pratinjau garis rute bekerja offline tanpa peta jalan. GPS HP menentukan arah dan jarak ke titik rute berikutnya, lalu mengirim ringkasan ke OLED. Tetap buka aplikasi saat mengikuti rute.", 12, MUTED, false));
+        explain.addView(text("Maksimal ukuran file 10 MB. File diproses lokal di HP, bukan diunggah ke server atau disimpan di ESP32. Robot hanya menerima arah kompas, jarak, dan nomor titik berikutnya. Pratinjau berupa garis rute offline, bukan peta jalan. Biarkan aplikasi tetap terbuka saat mengikuti rute.", 12, MUTED, false));
         modeContainer.addView(routeCard);
         modeContainer.addView(explain);
     }
@@ -423,17 +425,30 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
             Uri uri = data.getData();
+            setStatus("Memeriksa dan memuat file GPX…");
+            String fileName = queryDisplayName(uri);
+            long fileSize = queryGpxFileSize(uri);
+            if (fileSize > MAX_GPX_BYTES) {
+                throw new IOException("Ukuran file melebihi batas 10 MB.");
+            }
             ArrayList<GpxPoint> track = new ArrayList<>();
             ArrayList<GpxPoint> route = new ArrayList<>();
             ArrayList<GpxPoint> waypoints = new ArrayList<>();
-            try (InputStream stream = getContentResolver().openInputStream(uri)) {
-                if (stream == null) throw new IOException("File GPX tidak dapat dibaca.");
+            boolean validGpxRoot = false;
+            InputStream raw = getContentResolver().openInputStream(uri);
+            if (raw == null) throw new IOException("File GPX tidak dapat dibaca.");
+            try (InputStream stream = new LimitedInputStream(raw, MAX_GPX_BYTES)) {
                 XmlPullParser parser = Xml.newPullParser();
+                parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
                 parser.setInput(stream, "UTF-8");
                 int event = parser.getEventType();
                 while (event != XmlPullParser.END_DOCUMENT) {
                     if (event == XmlPullParser.START_TAG) {
                         String tag = parser.getName();
+                        if (parser.getDepth() == 1) {
+                            validGpxRoot = "gpx".equalsIgnoreCase(tag);
+                            if (!validGpxRoot) throw new IOException("File yang dipilih bukan dokumen GPX.");
+                        }
                         if ("trkpt".equals(tag) || "rtept".equals(tag) || "wpt".equals(tag)) {
                             String lat = parser.getAttributeValue(null, "lat");
                             String lon = parser.getAttributeValue(null, "lon");
@@ -452,15 +467,20 @@ public class MainActivity extends Activity {
                     event = parser.next();
                 }
             }
+            if (!validGpxRoot) throw new IOException("Dokumen GPX tidak valid.");
             ArrayList<GpxPoint> selected = !track.isEmpty() ? track : (!route.isEmpty() ? route : waypoints);
             if (selected.size() < 2) throw new IOException("File GPX tidak memiliki minimal dua titik rute.");
+            stopGpxLocationUpdates();
+            gpxTracking = false;
+            robotPost("/api/gpx", "state=stopped");
             gpxPoints.clear();
             int step = Math.max(1, (int) Math.ceil(selected.size() / 4000.0));
             for (int i = 0; i < selected.size(); i += step) gpxPoints.add(selected.get(i));
             GpxPoint last = selected.get(selected.size() - 1);
             GpxPoint keptLast = gpxPoints.get(gpxPoints.size() - 1);
             if (last.lat != keptLast.lat || last.lon != keptLast.lon) gpxPoints.add(last);
-            gpxName = queryDisplayName(uri);
+            gpxName = fileName;
+            gpxFileBytes = fileSize;
             gpxTotalMeters = calculateRouteLength(gpxPoints);
             gpxNearestIndex = 0;
             gpxUserLat = Double.NaN;
@@ -471,6 +491,17 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             toast("GPX gagal dibaca: " + e.getMessage());
         }
+    }
+
+    private long queryGpxFileSize(Uri uri) {
+        try (android.database.Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (column >= 0 && !cursor.isNull(column)) return cursor.getLong(column);
+            }
+        } catch (Exception ignored) { }
+        return -1L;
     }
 
     private String queryDisplayName(Uri uri) {
@@ -485,7 +516,10 @@ public class MainActivity extends Activity {
     }
 
     private String describeGpxRoute() {
-        return gpxName + "\n" + gpxPoints.size() + " titik • " +
+        String size = gpxFileBytes >= 0
+                ? String.format(Locale.getDefault(), " • %.1f KB", gpxFileBytes / 1024.0)
+                : "";
+        return "File: " + gpxName + size + "\n" + gpxPoints.size() + " titik • " +
                 String.format(Locale.getDefault(), "%.2f km", gpxTotalMeters / 1000.0);
     }
 
@@ -1057,6 +1091,32 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+
+    private static final class LimitedInputStream extends java.io.FilterInputStream {
+        private final long limit;
+        private long count = 0L;
+
+        LimitedInputStream(InputStream input, long limit) {
+            super(input);
+            this.limit = limit;
+        }
+
+        @Override public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0 && ++count > limit) throw new IOException("Ukuran file GPX melebihi 10 MB.");
+            return value;
+        }
+
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            int allowed = (int) Math.min(length, Math.max(1L, limit - count + 1L));
+            int read = super.read(buffer, offset, allowed);
+            if (read > 0) {
+                count += read;
+                if (count > limit) throw new IOException("Ukuran file GPX melebihi 10 MB.");
+            }
+            return read;
+        }
+    }
 
     private static final class GpxPoint {
         final double lat;
