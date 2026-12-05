@@ -79,6 +79,7 @@ check("wiring guide contains OLED pins and no TFT pin map", all(k in (assets / "
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
 balanced(main, "MainActivity"); check("MainActivity delimiters balanced", True)
 ET.parse(manifest); check("AndroidManifest XML parses", True)
+check("Android 11+ TTS service visibility declared", "android.intent.action.TTS_SERVICE" in manifest.read_text(encoding="utf-8"))
 ET.parse(icon); check("launcher icon XML parses", True)
 
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
