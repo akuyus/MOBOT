@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private static final int SFX_THEME_EXPRESSION = 7;
     private static final int SFX_THEME_ROAD = 8;
     private static final int SFX_THEME_NATURE = 9;
+    private static final int SFX_THEME_HISTORY = 10;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService audio = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -121,10 +122,54 @@ public class MainActivity extends Activity {
     private Button expressionTab;
     private Button mapsTab;
     private Button gpxTab;
+    private Button historyTab;
     private WebView oledWebView;
     private String activeMode = "expression";
+    private ModePalette activePalette;
     private boolean showingGuide = false;
     private String firmwareCache;
+
+    private static final class ModePalette {
+        final int background, card, cardStroke, muted, text, accent, accentOn;
+        final int innerCard, input, inputStroke, neutralButton, neutralButtonStroke;
+        final int statusBar, routeStart, routeEnd;
+
+        ModePalette(int background, int card, int cardStroke, int muted, int text,
+                    int accent, int accentOn, int innerCard, int input, int inputStroke,
+                    int neutralButton, int neutralButtonStroke, int statusBar,
+                    int routeStart, int routeEnd) {
+            this.background = background; this.card = card; this.cardStroke = cardStroke;
+            this.muted = muted; this.text = text; this.accent = accent; this.accentOn = accentOn;
+            this.innerCard = innerCard; this.input = input; this.inputStroke = inputStroke;
+            this.neutralButton = neutralButton; this.neutralButtonStroke = neutralButtonStroke;
+            this.statusBar = statusBar; this.routeStart = routeStart; this.routeEnd = routeEnd;
+        }
+    }
+
+    private ModePalette paletteForMode(String mode) {
+        if ("navigation".equals(mode)) {
+            return new ModePalette(0xFF0E1A27, 0xFF182A3B, 0xFF38556C, 0xFFB2C5D4,
+                    0xFFEDF7FD, 0xFF83DDF2, 0xFF003640, 0xFF20394C, 0xFF122334,
+                    0xFF42647B, 0xFF20384A, 0xFF42647B, 0xFF09131D,
+                    0xFFB1DC91, 0xFFFFD18A);
+        }
+        if ("gpx".equals(mode)) {
+            return new ModePalette(0xFF102117, 0xFF1B3024, 0xFF41654C, 0xFFBCD0BE,
+                    0xFFF0F8EA, 0xFFB1DC91, 0xFF1F3812, 0xFF243B2A, 0xFF142A1B,
+                    0xFF476C50, 0xFF2D4532, 0xFF506F53, 0xFF0B1810,
+                    0xFFD9EFCB, 0xFFFFD18A);
+        }
+        if ("history".equals(mode)) {
+            return new ModePalette(0xFF251A12, 0xFF35251B, 0xFF6D4C36, 0xFFD6C1AE,
+                    0xFFFFF6EA, 0xFFFFD18A, 0xFF43290B, 0xFF423021, 0xFF2B1F17,
+                    0xFF76563E, 0xFF4A3528, 0xFF805F45, 0xFF1C120D,
+                    0xFFF5B4D5, 0xFFB1DC91);
+        }
+        return new ModePalette(0xFF211620, 0xFF2E202D, 0xFF68435E, 0xFFD1B9C9,
+                0xFFFFF0F7, 0xFFF5B4D5, 0xFF402033, 0xFF3B2939, 0xFF241925,
+                0xFF76556A, 0xFF443040, 0xFF76556A, 0xFF180F17,
+                0xFFBDEFFC, 0xFFFFC5DE);
+    }
 
     private final ArrayList<GpxPoint> gpxPoints = new ArrayList<>();
     private String gpxName = "";
@@ -147,6 +192,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activePalette = paletteForMode("expression");
         sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
         buildUi();
         showMode("expression");
@@ -265,6 +311,12 @@ public class MainActivity extends Activity {
                 offsets = new double[]{0.0, 0.075, 0.15};
                 amplitude = 0.055;
                 duration = 0.36;
+                break;
+            case SFX_THEME_HISTORY:
+                frequencies = new double[]{392.0, 493.88, 587.33};
+                offsets = new double[]{0.0, 0.085, 0.17};
+                amplitude = 0.050;
+                duration = 0.39;
                 break;
             case SFX_HAPPY:
                 frequencies = new double[]{784.0, 988.0, 1174.7};
@@ -401,24 +453,37 @@ public class MainActivity extends Activity {
         page.addView(intro);
 
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tabsTop = new LinearLayout(this);
+        tabsTop.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout tabsBottom = new LinearLayout(this);
+        tabsBottom.setOrientation(LinearLayout.HORIZONTAL);
         expressionTab = button("EKSPRESI", true);
         mapsTab = button("GOOGLE MAPS", false);
         gpxTab = button("MAPS GPX", false);
+        historyTab = button("RIWAYAT", false);
         expressionTab.setTextSize(10);
         mapsTab.setTextSize(10);
         gpxTab.setTextSize(10);
-        tabs.addView(expressionTab, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams mapsLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        mapsLp.leftMargin = dp(5);
-        tabs.addView(mapsTab, mapsLp);
-        LinearLayout.LayoutParams gpxLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        gpxLp.leftMargin = dp(5);
-        tabs.addView(gpxTab, gpxLp);
+        historyTab.setTextSize(10);
+        tabsTop.addView(expressionTab, new LinearLayout.LayoutParams(0, dp(46), 1));
+        LinearLayout.LayoutParams topRight = new LinearLayout.LayoutParams(0, dp(46), 1);
+        topRight.leftMargin = dp(7);
+        tabsTop.addView(mapsTab, topRight);
+        LinearLayout.LayoutParams bottomLeft = new LinearLayout.LayoutParams(0, dp(46), 1);
+        bottomLeft.topMargin = dp(7);
+        LinearLayout.LayoutParams bottomRight = new LinearLayout.LayoutParams(0, dp(46), 1);
+        bottomRight.topMargin = dp(7);
+        bottomRight.leftMargin = dp(7);
+        tabsBottom.addView(gpxTab, bottomLeft);
+        tabsBottom.addView(historyTab, bottomRight);
+        tabs.addView(tabsTop);
+        tabs.addView(tabsBottom);
         page.addView(tabs);
         expressionTab.setOnClickListener(v -> showMode("expression"));
         mapsTab.setOnClickListener(v -> showMode("navigation"));
         gpxTab.setOnClickListener(v -> showMode("gpx"));
+        historyTab.setOnClickListener(v -> showMode("history"));
 
         LinearLayout connection = card();
         connection.addView(sectionTitle("KONEKSI ROBOT"));
@@ -458,7 +523,7 @@ public class MainActivity extends Activity {
         modeContainer.setOrientation(LinearLayout.VERTICAL);
         page.addView(modeContainer);
 
-        statusText = text("Siap. Pilih salah satu dari tiga bagian Mochi.", 12, MUTED, false);
+        statusText = text("Siap. Pilih salah satu dari empat dunia Mochi.", 12, MUTED, false);
         statusText.setPadding(dp(4), dp(8), dp(4), 0);
         page.addView(statusText);
 
@@ -471,27 +536,34 @@ public class MainActivity extends Activity {
     private void showMode(String mode) {
         String previousMode = activeMode;
         activeMode = mode;
+        activePalette = paletteForMode(mode);
         showingGuide = false;
         bindProcessToNetwork(null);
         if (expressionTab != null) {
             styleTab(expressionTab, "expression".equals(mode));
             styleTab(mapsTab, "navigation".equals(mode));
             styleTab(gpxTab, "gpx".equals(mode));
+            styleTab(historyTab, "history".equals(mode));
         }
         if (modeContainer == null) return;
         modeContainer.removeAllViews();
         modeContainer.setAlpha(0f);
         modeContainer.setTranslationY(dp(10));
-        if (mainScroll != null) mainScroll.setBackgroundColor(BG);
+        if (mainScroll != null) mainScroll.setBackgroundColor(activePalette.background);
+        if (rootLayout != null) rootLayout.setBackgroundColor(activePalette.background);
+        getWindow().setStatusBarColor(activePalette.statusBar);
+        getWindow().setNavigationBarColor(activePalette.background);
         modeContainer.addView(new ModeThemeView(this, mode), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(154)));
         if ("expression".equals(mode)) showOledMode();
         else if ("navigation".equals(mode)) showNavigationMode();
-        else showGpxMode();
+        else if ("gpx".equals(mode)) showGpxMode();
+        else showHistoryMode();
         modeContainer.animate().alpha(1f).translationY(0f).setDuration(230).start();
         if (!previousMode.equals(mode)) {
             if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
             else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
+            else if ("history".equals(mode)) playSfx(SFX_THEME_HISTORY);
             else playSfx(SFX_THEME_EXPRESSION);
         }
     }
@@ -536,6 +608,9 @@ public class MainActivity extends Activity {
         info.addView(sectionTitle("LAYAR ROBOT"));
         info.addView(text("OLED tetap menampilkan wajah Mochi. Untuk arah dan jarak ke titik rute berikutnya pada OLED, impor GPX di bagian Maps GPX.", 12, MUTED, false));
         modeContainer.addView(info);
+    }
+
+    private void showHistoryMode() {
         addTripHistoryCard();
     }
 
@@ -583,7 +658,7 @@ public class MainActivity extends Activity {
         LinearLayout history = card();
         history.addView(sectionTitle("RIWAYAT PERJALANAN • 30 HARI"));
         history.addView(text("Trip disimpan sebagai file GPX di HP ini. MOBOT merekam jejak GPS ketika Google Maps atau pelacakan GPX berjalan; aplikasi eksternal Google Maps tidak mengirim ringkasan belokan ke MOBOT.", 11, MUTED, false));
-        tripRecordStatus = text("", 12, 0xFFE4F5F2, true);
+        tripRecordStatus = text("", 12, activePalette.accent, true);
         tripRecordStatus.setPadding(0, dp(10), 0, dp(8));
         history.addView(tripRecordStatus);
         tripFinishButton = button("SELESAI & SIMPAN PERJALANAN", true);
@@ -639,8 +714,8 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(11), dp(10), dp(11), dp(10));
-            row.setBackground(roundRect(0xFF202B38, 0xFF34495A, 13));
-            row.addView(text(trip.title, 13, Color.WHITE, true));
+            row.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 13));
+            row.addView(text(trip.title, 13, activePalette.text, true));
             TextView meta = text(date + "  •  " + distance + "  •  " + duration, 11, MUTED, false);
             LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1166,7 +1241,6 @@ public class MainActivity extends Activity {
         explain.addView(text("Maksimal ukuran file 10 MB. File diproses lokal di HP, bukan diunggah ke server atau disimpan di ESP32. Robot hanya menerima arah kompas, jarak, dan nomor titik berikutnya. Pratinjau berupa garis rute offline, bukan peta jalan. Biarkan aplikasi tetap terbuka saat mengikuti rute.", 12, MUTED, false));
         modeContainer.addView(routeCard);
         modeContainer.addView(explain);
-        addTripHistoryCard();
     }
 
     private void openGpxPicker() {
@@ -1844,10 +1918,13 @@ public class MainActivity extends Activity {
     }
 
     private void styleTab(Button target, boolean selected) {
-        target.setBackground(roundRect(selected ? MINT : 0xFF20323A,
-                selected ? 0xFF5CA78D : 0xFF344B50, 14));
-        target.setTextColor(selected ? 0xFF10221D : 0xFFE8F0ED);
+        if (target == null || activePalette == null) return;
+        target.setBackground(roundRect(
+                selected ? activePalette.accent : activePalette.neutralButton,
+                selected ? activePalette.accent : activePalette.neutralButtonStroke, 14));
+        target.setTextColor(selected ? activePalette.accentOn : activePalette.muted);
         target.setTextSize(12);
+        target.setMinHeight(dp(44));
     }
 
     private final class ModeThemeView extends View {
@@ -1870,8 +1947,9 @@ public class MainActivity extends Activity {
             float w = getWidth(), h = getHeight();
             boolean road = "navigation".equals(mode);
             boolean nature = "gpx".equals(mode);
-            int top = road ? 0xFF17334D : (nature ? 0xFF173D35 : 0xFF38263D);
-            int bottom = road ? 0xFF315B76 : (nature ? 0xFF416D4C : 0xFF81516A);
+            boolean archive = "history".equals(mode);
+            int top = road ? 0xFF17334D : (nature ? 0xFF173D35 : (archive ? 0xFF46301E : 0xFF38263D));
+            int bottom = road ? 0xFF315B76 : (nature ? 0xFF416D4C : (archive ? 0xFF90643B : 0xFF81516A));
             paint.setShader(new LinearGradient(0, 0, w, h,
                     new int[]{top, bottom}, null, Shader.TileMode.CLAMP));
             c.drawRoundRect(0, 0, w, h, dp(20), dp(20), paint);
@@ -1911,6 +1989,26 @@ public class MainActivity extends Activity {
                 paint.setColor(0xFFE5C98D);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(3));
                 Path trail=new Path();trail.moveTo(w*0.70f,h);trail.cubicTo(w*0.58f,h*0.76f,w*0.84f,h*0.67f,w*0.72f,h*0.48f);c.drawPath(trail,paint);paint.setStyle(Paint.Style.FILL);
                 drawThemeText(c,"MAPS VIA GPX","Jelajah alam & pegunungan",0xFFF0F8E9);
+            } else if (archive) {
+                // Warm archive shelf, route ribbon and small memory sparks.
+                fill(c, 0x556F4A2A);
+                c.drawRoundRect(w * 0.57f, h * 0.24f, w * 0.91f, h * 0.78f,
+                        dp(10), dp(10), paint);
+                fill(c, 0x887B5936);
+                c.drawRoundRect(w * 0.62f, h * 0.18f, w * 0.96f, h * 0.70f,
+                        dp(10), dp(10), paint);
+                paint.setColor(0xFFFFD18A);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(3));
+                Path memoryRoute = new Path();
+                memoryRoute.moveTo(w * 0.60f, h * 0.77f);
+                memoryRoute.cubicTo(w * 0.68f, h * 0.54f, w * 0.78f, h * 0.86f,
+                        w * 0.88f, h * 0.45f);
+                c.drawPath(memoryRoute, paint);
+                paint.setStyle(Paint.Style.FILL);
+                drawSparkle(c, w * 0.58f, h * 0.28f, dp(7), 0xFFFFE4B1);
+                drawSparkle(c, w * 0.94f, h * 0.24f, dp(5), 0xFFFFD5A4);
+                drawThemeText(c, "TRIP MEMORIES", "Perjalanan 30 hari terakhir", 0xFFFFF0D9);
             } else {
                 // Soft dreamy backdrop with floating stars and Mochi mascot.
                 fill(c,0x338FE7C8); c.drawCircle(w*0.79f,h*0.48f,dp(54),paint);
@@ -1944,7 +2042,8 @@ public class MainActivity extends Activity {
     }
 
     private TextView sectionTitle(String value) {
-        TextView view = text(value, 14, ACCENT, true);
+        TextView view = text(value, 14,
+                activePalette == null ? ACCENT : activePalette.accent, true);
         view.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
         view.setPadding(0, 0, 0, dp(10));
         return view;
@@ -1955,11 +2054,13 @@ public class MainActivity extends Activity {
         edit.setSingleLine(true);
         edit.setText(value);
         edit.setHint(hint);
-        edit.setTextColor(Color.WHITE);
-        edit.setHintTextColor(0xFF909AAA);
+        edit.setTextColor(activePalette == null ? Color.WHITE : activePalette.text);
+        edit.setHintTextColor(activePalette == null ? 0xFF909AAA : activePalette.muted);
         edit.setTextSize(14);
         edit.setPadding(dp(12), dp(4), dp(12), dp(4));
-        edit.setBackground(roundRect(0xFF202735, 0xFF465164, 11));
+        edit.setBackground(roundRect(
+                activePalette == null ? 0xFF202735 : activePalette.input,
+                activePalette == null ? 0xFF465164 : activePalette.inputStroke, 11));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         lp.bottomMargin = dp(9);
@@ -1973,9 +2074,14 @@ public class MainActivity extends Activity {
         result.setTextSize(12);
         result.setAllCaps(false);
         result.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
-        result.setTextColor(primary ? 0xFF10221D : 0xFFE8F0ED);
-        result.setBackground(roundRect(primary ? MINT : 0xFF20323A,
-                primary ? 0xFF5CA78D : 0xFF344B50, 14));
+        int primaryFill = activePalette == null ? MINT : activePalette.accent;
+        int primaryText = activePalette == null ? 0xFF10221D : activePalette.accentOn;
+        int neutralFill = activePalette == null ? 0xFF20323A : activePalette.neutralButton;
+        int neutralStroke = activePalette == null ? 0xFF344B50 : activePalette.neutralButtonStroke;
+        result.setTextColor(primary ? primaryText
+                : (activePalette == null ? 0xFFE8F0ED : activePalette.text));
+        result.setBackground(roundRect(primary ? primaryFill : neutralFill,
+                primary ? primaryFill : neutralStroke, 14));
         result.setPadding(dp(10), 0, dp(10), 0);
         result.setMinHeight(dp(44));
         result.setElevation(dp(1));
@@ -1986,7 +2092,9 @@ public class MainActivity extends Activity {
         LinearLayout result = new LinearLayout(this);
         result.setOrientation(LinearLayout.VERTICAL);
         result.setPadding(dp(16), dp(16), dp(16), dp(16));
-        result.setBackground(roundRect(CARD, 0xFF30464B, 19));
+        result.setBackground(roundRect(
+                activePalette == null ? CARD : activePalette.card,
+                activePalette == null ? 0xFF30464B : activePalette.cardStroke, 19));
         result.setElevation(dp(1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2233,13 +2341,13 @@ public class MainActivity extends Activity {
 
         GpxPreviewView(Context context) {
             super(context);
-            backgroundPaint.setColor(0xFF111722);
-            routePaint.setColor(ACCENT);
+            backgroundPaint.setColor(activePalette == null ? 0xFF111722 : activePalette.innerCard);
+            routePaint.setColor(activePalette == null ? ACCENT : activePalette.accent);
             routePaint.setStyle(Paint.Style.STROKE);
             routePaint.setStrokeWidth(dp(3));
             routePaint.setStrokeCap(Paint.Cap.ROUND);
             routePaint.setStrokeJoin(Paint.Join.ROUND);
-            pointPaint.setColor(0xFF63D7B0);
+            pointPaint.setColor(activePalette == null ? 0xFF63D7B0 : activePalette.routeStart);
             pointPaint.setStyle(Paint.Style.FILL);
         }
 
@@ -2278,7 +2386,7 @@ public class MainActivity extends Activity {
             GpxPoint first=route.get(0), last=route.get(route.size()-1);
             canvas.drawCircle(left+(float)((first.lon-minLon)*scale),
                     top+drawnH-(float)((first.lat-minLat)*scale),dp(5),pointPaint);
-            pointPaint.setColor(0xFFFFA76A);
+            pointPaint.setColor(activePalette == null ? 0xFFFFA76A : activePalette.routeEnd);
             canvas.drawCircle(left+(float)((last.lon-minLon)*scale),
                     top+drawnH-(float)((last.lat-minLat)*scale),dp(5),pointPaint);
             if(!Double.isNaN(userLat) && !Double.isNaN(userLon)){
