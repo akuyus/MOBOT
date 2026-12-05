@@ -126,6 +126,8 @@ public class MainActivity extends Activity {
     private WebView oledWebView;
     private String activeMode = "expression";
     private ModePalette activePalette;
+    private boolean lightMode = false;
+    private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
 
@@ -147,6 +149,34 @@ public class MainActivity extends Activity {
     }
 
     private ModePalette paletteForMode(String mode) {
+        if (lightMode) {
+            if ("navigation".equals(mode)) {
+                return new ModePalette(0xFFF1F8FB, 0xFFFFFFFF, 0xFFC8DFE7,
+                        0xFF536D78, 0xFF183640, 0xFF087F9C, 0xFFFFFFFF,
+                        0xFFDDEEF4, 0xFFF5FAFC, 0xFFBED8E1,
+                        0xFFE6F2F6, 0xFFC8DFE7, 0xFFE7F3F7,
+                        0xFF477C36, 0xFF94602D);
+            }
+            if ("gpx".equals(mode)) {
+                return new ModePalette(0xFFF3F8EF, 0xFFFFFFFF, 0xFFD5E6CC,
+                        0xFF587052, 0xFF233B20, 0xFF477C36, 0xFFFFFFFF,
+                        0xFFE4F0DC, 0xFFF7FBF4, 0xFFC4D8B9,
+                        0xFFECF4E7, 0xFFD5E6CC, 0xFFEAF3E5,
+                        0xFF087F9C, 0xFFB77916);
+            }
+            if ("history".equals(mode)) {
+                return new ModePalette(0xFFFFF8EF, 0xFFFFFFFF, 0xFFEAD5B7,
+                        0xFF735F4A, 0xFF46321F, 0xFF94602D, 0xFFFFFFFF,
+                        0xFFF4E7D6, 0xFFFFFBF5, 0xFFE5D0B2,
+                        0xFFF8EFDF, 0xFFEAD5B7, 0xFFF5ECDD,
+                        0xFFC45B91, 0xFF477C36);
+            }
+            return new ModePalette(0xFFFFF6FA, 0xFFFFFFFF, 0xFFE8C8D9,
+                    0xFF735C69, 0xFF382735, 0xFFA93D74, 0xFFFFFFFF,
+                    0xFFFCEAF2, 0xFFFFF8FC, 0xFFDDBBCC,
+                    0xFFF5E8EF, 0xFFE6CBD7, 0xFFF6E7F0,
+                    0xFF087F9C, 0xFFC45B91);
+        }
         if ("navigation".equals(mode)) {
             return new ModePalette(0xFF0E1A27, 0xFF182A3B, 0xFF38556C, 0xFFB2C5D4,
                     0xFFEDF7FD, 0xFF83DDF2, 0xFF003640, 0xFF20394C, 0xFF122334,
@@ -192,8 +222,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        activePalette = paletteForMode("expression");
         sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
+        lightMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("light_mode", false);
+        activePalette = paletteForMode("expression");
         buildUi();
         showMode("expression");
         showIntro();
@@ -387,7 +418,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         mainScroll = scroll;
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
+        scroll.setBackgroundColor(activePalette == null ? BG : activePalette.background);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -402,6 +433,7 @@ public class MainActivity extends Activity {
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setBackground(roundRect(0xFF1B333D, 0xFF8AEAFF, 18));
         avatar.setClipToOutline(true);
+        avatar.setTag("mochi-avatar");
         header.addView(avatar, new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout heading = new LinearLayout(this);
         heading.setOrientation(LinearLayout.VERTICAL);
@@ -409,6 +441,14 @@ public class MainActivity extends Activity {
         heading.addView(text("MOCHI BUDDY", 23, Color.WHITE, true));
         heading.addView(text("ROBOT COMPANION  •  ESP32-C3  •  OLED", 10, MUTED, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        themeToggle = new ThemeToggleView(this);
+        themeToggle.setLightMode(lightMode, false);
+        themeToggle.setOnClickListener(v -> toggleTheme());
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(64), dp(44));
+        themeLp.leftMargin = dp(4);
+        header.addView(themeToggle, themeLp);
+
         soundButton = button("♫", false);
         soundButton.setTextSize(19);
         soundButton.setPadding(0, 0, 0, 0);
@@ -428,6 +468,7 @@ public class MainActivity extends Activity {
         heroBackground.setCornerRadius(dp(22));
         heroBackground.setStroke(dp(1), 0xFF54756F);
         hero.setBackground(heroBackground);
+        hero.setTag("mochi-hero");
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.addView(text("PENDAMPING ROBOT PRIBADIMU", 11, ACCENT, true));
@@ -441,6 +482,7 @@ public class MainActivity extends Activity {
         heroPhoto.setScaleType(ImageView.ScaleType.CENTER_CROP);
         heroPhoto.setBackground(roundRect(0xFF243A45, 0xFF8AEAFF, 18));
         heroPhoto.setClipToOutline(true);
+        heroPhoto.setTag("mochi-photo-frame");
         hero.addView(heroPhoto, new LinearLayout.LayoutParams(dp(112), dp(108)));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -531,6 +573,84 @@ public class MainActivity extends Activity {
         rootLayout.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(rootLayout);
+        applyWindowTheme();
+    }
+
+    private void toggleTheme() {
+        lightMode = !lightMode;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("light_mode", lightMode).apply();
+        activePalette = paletteForMode(activeMode);
+        if (themeToggle != null) themeToggle.setLightMode(lightMode, true);
+        applyThemeToView(rootLayout);
+        applyWindowTheme();
+    }
+
+    private void applyWindowTheme() {
+        if (activePalette == null) return;
+        getWindow().setStatusBarColor(activePalette.statusBar);
+        getWindow().setNavigationBarColor(activePalette.background);
+        int flags = lightMode ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+        if (lightMode && android.os.Build.VERSION.SDK_INT >= 26) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (mainScroll != null) mainScroll.setBackgroundColor(activePalette.background);
+        if (rootLayout != null) rootLayout.setBackgroundColor(activePalette.background);
+    }
+
+    private int resolveThemeTextColor(int originalColor) {
+        if (activePalette == null) return originalColor;
+        if (originalColor == Color.WHITE || originalColor == 0xFFE8F0ED
+                || originalColor == 0xFFE0EAE7 || originalColor == 0xFFD6E2EE
+                || originalColor == 0xFFE4F5F2) return activePalette.text;
+        if (originalColor == MUTED || originalColor == 0xFF909AAA) return activePalette.muted;
+        if (originalColor == ACCENT || originalColor == CORAL || originalColor == MINT) {
+            return activePalette.accent;
+        }
+        return originalColor;
+    }
+
+    private void applyThemeToView(View view) {
+        if (view == null || activePalette == null) return;
+        Object tag = view.getTag();
+        if ("mochi-card".equals(tag)) {
+            view.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 19));
+        } else if ("mochi-primary-button".equals(tag) && view instanceof Button) {
+            Button target = (Button) view;
+            target.setTextColor(activePalette.accentOn);
+            target.setBackground(roundRect(activePalette.accent, activePalette.accent, 14));
+        } else if ("mochi-neutral-button".equals(tag) && view instanceof Button) {
+            Button target = (Button) view;
+            target.setTextColor(activePalette.text);
+            target.setBackground(roundRect(activePalette.neutralButton,
+                    activePalette.neutralButtonStroke, 14));
+        } else if ("mochi-input".equals(tag) && view instanceof EditText) {
+            EditText edit = (EditText) view;
+            edit.setTextColor(activePalette.text);
+            edit.setHintTextColor(activePalette.muted);
+            edit.setBackground(roundRect(activePalette.input, activePalette.inputStroke, 11));
+        } else if ("mochi-section-title".equals(tag) && view instanceof TextView) {
+            ((TextView) view).setTextColor(activePalette.accent);
+        } else if ("mochi-hero".equals(tag)) {
+            GradientDrawable hero = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{activePalette.innerCard, activePalette.card});
+            hero.setCornerRadius(dp(22));
+            hero.setStroke(dp(1), activePalette.cardStroke);
+            view.setBackground(hero);
+        } else if ("mochi-avatar".equals(tag) || "mochi-photo-frame".equals(tag)) {
+            view.setBackground(roundRect(activePalette.innerCard, activePalette.accent, 18));
+        } else if ("mochi-trip-row".equals(tag)) {
+            view.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 13));
+        } else if (view instanceof TextView && tag instanceof Integer) {
+            ((TextView) view).setTextColor(resolveThemeTextColor((Integer) tag));
+        }
+        if (view instanceof GpxPreviewView) ((GpxPreviewView) view).invalidate();
+        if (view instanceof ModeThemeView) ((ModeThemeView) view).invalidate();
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) applyThemeToView(group.getChildAt(i));
+        }
     }
 
     private void showMode(String mode) {
@@ -559,6 +679,8 @@ public class MainActivity extends Activity {
         else if ("navigation".equals(mode)) showNavigationMode();
         else if ("gpx".equals(mode)) showGpxMode();
         else showHistoryMode();
+        applyThemeToView(rootLayout);
+        applyWindowTheme();
         modeContainer.animate().alpha(1f).translationY(0f).setDuration(230).start();
         if (!previousMode.equals(mode)) {
             if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
@@ -715,6 +837,7 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(11), dp(10), dp(11), dp(10));
             row.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 13));
+            row.setTag("mochi-trip-row");
             row.addView(text(trip.title, 13, activePalette.text, true));
             TextView meta = text(date + "  •  " + distance + "  •  " + duration, 11, MUTED, false);
             LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
@@ -1927,6 +2050,98 @@ public class MainActivity extends Activity {
         target.setMinHeight(dp(44));
     }
 
+    private final class ThemeToggleView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float slideProgress;
+        private android.animation.ValueAnimator slideAnimator;
+
+        ThemeToggleView(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            setFocusable(true);
+            setClickable(true);
+            setContentDescription("Beralih ke mode gelap");
+        }
+
+        void setLightMode(boolean light, boolean animate) {
+            float target = light ? 0f : 1f;
+            setContentDescription(light
+                    ? "Tema terang aktif. Ketuk untuk mode gelap."
+                    : "Tema gelap aktif. Ketuk untuk mode terang.");
+            if (slideAnimator != null) slideAnimator.cancel();
+            if (!animate) {
+                slideProgress = target;
+                invalidate();
+                return;
+            }
+            slideAnimator = android.animation.ValueAnimator.ofFloat(slideProgress, target);
+            slideAnimator.setDuration(260L);
+            slideAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+            slideAnimator.addUpdateListener(animation -> {
+                slideProgress = (Float) animation.getAnimatedValue();
+                invalidate();
+            });
+            slideAnimator.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float width = getWidth();
+            float height = getHeight();
+            float radius = height / 2f;
+            int track = activePalette == null ? 0xFF20323A : activePalette.neutralButton;
+            int stroke = activePalette == null ? 0xFF344B50 : activePalette.cardStroke;
+            int thumb = activePalette == null ? MINT : activePalette.accent;
+            int glyph = activePalette == null ? 0xFF10221D : activePalette.accentOn;
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(track);
+            canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(stroke);
+            canvas.drawRoundRect(dp(1), dp(1), width - dp(1), height - dp(1),
+                    radius, radius, paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            float inset = dp(4);
+            float diameter = Math.min(height - inset * 2, dp(30));
+            float centerY = height / 2f;
+            float leftCenter = inset + diameter / 2f;
+            float rightCenter = width - inset - diameter / 2f;
+            float centerX = leftCenter + (rightCenter - leftCenter) * slideProgress;
+
+            paint.setColor(thumb);
+            canvas.drawCircle(centerX, centerY, diameter / 2f, paint);
+            paint.setColor(glyph);
+            paint.setStrokeWidth(dp(1.6f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+
+            if (slideProgress < 0.5f) {
+                paint.setStyle(Paint.Style.STROKE);
+                float inner = diameter * 0.16f;
+                float outer = diameter * 0.29f;
+                for (int ray = 0; ray < 8; ray++) {
+                    double angle = Math.PI * 2.0 * ray / 8.0;
+                    float x1 = centerX + (float) Math.cos(angle) * inner;
+                    float y1 = centerY + (float) Math.sin(angle) * inner;
+                    float x2 = centerX + (float) Math.cos(angle) * outer;
+                    float y2 = centerY + (float) Math.sin(angle) * outer;
+                    canvas.drawLine(x1, y1, x2, y2, paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(centerX, centerY, diameter * 0.13f, paint);
+            } else {
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(centerX, centerY, diameter * 0.27f, paint);
+                paint.setColor(thumb);
+                canvas.drawCircle(centerX + diameter * 0.13f,
+                        centerY - diameter * 0.15f, diameter * 0.23f, paint);
+            }
+        }
+    }
+
     private final class ModeThemeView extends View {
         private final String mode;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1948,8 +2163,12 @@ public class MainActivity extends Activity {
             boolean road = "navigation".equals(mode);
             boolean nature = "gpx".equals(mode);
             boolean archive = "history".equals(mode);
-            int top = road ? 0xFF17334D : (nature ? 0xFF173D35 : (archive ? 0xFF46301E : 0xFF38263D));
-            int bottom = road ? 0xFF315B76 : (nature ? 0xFF416D4C : (archive ? 0xFF90643B : 0xFF81516A));
+            int top = lightMode
+                    ? (activePalette == null ? 0xFFF8FAFC : activePalette.background)
+                    : (road ? 0xFF17334D : (nature ? 0xFF173D35 : (archive ? 0xFF46301E : 0xFF38263D)));
+            int bottom = lightMode
+                    ? (activePalette == null ? 0xFFE7EEF1 : activePalette.innerCard)
+                    : (road ? 0xFF315B76 : (nature ? 0xFF416D4C : (archive ? 0xFF90643B : 0xFF81516A)));
             paint.setShader(new LinearGradient(0, 0, w, h,
                     new int[]{top, bottom}, null, Shader.TileMode.CLAMP));
             c.drawRoundRect(0, 0, w, h, dp(20), dp(20), paint);
@@ -2022,19 +2241,24 @@ public class MainActivity extends Activity {
         }
 
         private void drawThemeText(Canvas c,String title,String subtitle,int color) {
-            paint.setColor(color);paint.setTypeface(Typeface.create("sans-serif-rounded",Typeface.BOLD));
+            paint.setColor(lightMode && activePalette != null ? activePalette.text : color);
+            paint.setTypeface(Typeface.create("sans-serif-rounded",Typeface.BOLD));
             paint.setTextSize(dp(16));c.drawText(title,dp(17),dp(43),paint);
             paint.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
-            paint.setTextSize(dp(11));paint.setColor(0xFFE0E7EF);c.drawText(subtitle,dp(18),dp(64),paint);
-            paint.setColor(0xAAFFFFFF);paint.setTextSize(dp(9));c.drawText("MOBOT  •  PILIHAN MODE",dp(18),dp(85),paint);
+            paint.setTextSize(dp(11));
+            paint.setColor(lightMode && activePalette != null ? activePalette.muted : 0xFFE0E7EF);
+            c.drawText(subtitle,dp(18),dp(64),paint);
+            paint.setColor(lightMode && activePalette != null ? activePalette.muted : 0xAAFFFFFF);
+            paint.setTextSize(dp(9));c.drawText("MOBOT  •  PILIHAN MODE",dp(18),dp(85),paint);
         }
     }
 
     private TextView text(String value, int size, int color, boolean bold) {
         TextView view = new TextView(this);
         view.setText(value);
+        view.setTag(Integer.valueOf(color));
         view.setTextSize(size);
-        view.setTextColor(color);
+        view.setTextColor(resolveThemeTextColor(color));
         view.setLineSpacing(dp(2), 1.0f);
         view.setTypeface(Typeface.create(bold ? "sans-serif-rounded" : "sans-serif",
                 bold ? Typeface.BOLD : Typeface.NORMAL));
@@ -2044,6 +2268,7 @@ public class MainActivity extends Activity {
     private TextView sectionTitle(String value) {
         TextView view = text(value, 14,
                 activePalette == null ? ACCENT : activePalette.accent, true);
+        view.setTag("mochi-section-title");
         view.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
         view.setPadding(0, 0, 0, dp(10));
         return view;
@@ -2061,6 +2286,7 @@ public class MainActivity extends Activity {
         edit.setBackground(roundRect(
                 activePalette == null ? 0xFF202735 : activePalette.input,
                 activePalette == null ? 0xFF465164 : activePalette.inputStroke, 11));
+        edit.setTag("mochi-input");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         lp.bottomMargin = dp(9);
@@ -2082,6 +2308,7 @@ public class MainActivity extends Activity {
                 : (activePalette == null ? 0xFFE8F0ED : activePalette.text));
         result.setBackground(roundRect(primary ? primaryFill : neutralFill,
                 primary ? primaryFill : neutralStroke, 14));
+        result.setTag(primary ? "mochi-primary-button" : "mochi-neutral-button");
         result.setPadding(dp(10), 0, dp(10), 0);
         result.setMinHeight(dp(44));
         result.setElevation(dp(1));
@@ -2095,6 +2322,7 @@ public class MainActivity extends Activity {
         result.setBackground(roundRect(
                 activePalette == null ? CARD : activePalette.card,
                 activePalette == null ? 0xFF30464B : activePalette.cardStroke, 19));
+        result.setTag("mochi-card");
         result.setElevation(dp(1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2357,10 +2585,12 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             RectF bounds = new RectF(0, 0, getWidth(), getHeight());
+            backgroundPaint.setColor(activePalette == null ? 0xFF111722 : activePalette.innerCard);
+            routePaint.setColor(activePalette == null ? ACCENT : activePalette.accent);
             canvas.drawRoundRect(bounds, dp(12), dp(12), backgroundPaint);
             if (route.size() < 2) {
                 Paint hint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                hint.setColor(MUTED);
+                hint.setColor(activePalette == null ? MUTED : activePalette.muted);
                 hint.setTextSize(dp(13));
                 canvas.drawText("Pratinjau jejak GPX muncul di sini", dp(14), getHeight() / 2f, hint);
                 return;
