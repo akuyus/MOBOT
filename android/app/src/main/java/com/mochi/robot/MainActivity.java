@@ -16,7 +16,10 @@ import android.graphics.Shader;
 import android.graphics.BitmapShader;
 import android.graphics.Typeface;
 import android.graphics.Matrix;
+import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.net.ConnectivityManager;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -31,6 +34,9 @@ import android.location.LocationManager;
 import android.provider.OpenableColumns;
 import android.util.Xml;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -43,6 +49,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -75,7 +82,21 @@ public class MainActivity extends Activity {
     private static final int CARD = 0xFF191E28;
     private static final int MUTED = 0xFFB6BECC;
     private static final int ACCENT = 0xFFF0D9B5;
+    private static final int CORAL = 0xFFE8A99A;
+    private static final int MINT = 0xFF79D9B8;
+    private static final int SFX_TAP = 1;
+    private static final int SFX_STARTUP = 2;
+    private static final int SFX_SUCCESS = 3;
+    private static final int SFX_ERROR = 4;
+    private static final int SFX_HAPPY = 5;
+    private static final int SFX_NAVIGATION = 6;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler sfxHandler = new Handler(Looper.getMainLooper());
+    private ToneGenerator sfxTone;
+    private boolean sfxEnabled = true;
+    private FrameLayout rootLayout;
+    private Button soundButton;
+    private IntroOverlay introOverlay;
 
     private EditText hostInput;
     private EditText destinationInput;
@@ -108,8 +129,84 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
+        try {
+            sfxTone = new ToneGenerator(AudioManager.STREAM_MUSIC, 72);
+        } catch (RuntimeException ignored) {
+            sfxTone = null;
+        }
         buildUi();
         showMode("expression");
+        showIntro();
+    }
+
+    private void initSoundButton() {
+        if (soundButton == null) return;
+        soundButton.setText(sfxEnabled ? "♫" : "×");
+        soundButton.setContentDescription(sfxEnabled ? "Matikan efek suara" : "Nyalakan efek suara");
+        soundButton.setBackground(roundRect(sfxEnabled ? 0xFF394456 : 0xFF252C38,
+                sfxEnabled ? MINT : 0xFF4B5668, 13));
+    }
+
+    private void toggleSound() {
+        sfxEnabled = !sfxEnabled;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("sfx_enabled", sfxEnabled).apply();
+        initSoundButton();
+        setStatus(sfxEnabled ? "Efek suara Mochi aktif." : "Efek suara Mochi dimatikan.");
+        if (sfxEnabled) playSfx(SFX_SUCCESS);
+    }
+
+    private void playSfx(int effect) {
+        if (!sfxEnabled || sfxTone == null) return;
+        try {
+            switch (effect) {
+                case SFX_STARTUP:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 110);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 100);
+                    }, 130);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 180);
+                    }, 255);
+                    break;
+                case SFX_SUCCESS:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_ACK, 170);
+                    break;
+                case SFX_ERROR:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_NACK, 210);
+                    break;
+                case SFX_HAPPY:
+                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 90);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_2, 90);
+                    }, 100);
+                    sfxHandler.postDelayed(() -> {
+                        if (sfxEnabled && sfxTone != null) sfxTone.startTone(ToneGenerator.TONE_DTMF_8, 160);
+                    }, 205);
+                    break;
+                case SFX_NAVIGATION:
+                    sfxTone.startTone(ToneGenerator.TONE_PROP_PROMPT, 190);
+                    break;
+                default:
+                    sfxTone.startTone(ToneGenerator.TONE_DTMF_5, 45);
+                    break;
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void showIntro() {
+        if (rootLayout == null) return;
+        introOverlay = new IntroOverlay(this);
+        rootLayout.addView(introOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        introOverlay.bringToFront();
+        playSfx(SFX_STARTUP);
+        introOverlay.postDelayed(() -> {
+            if (rootLayout != null && introOverlay != null) {
+                rootLayout.removeView(introOverlay);
+                introOverlay = null;
+            }
+        }, 3650L);
     }
 
     private void buildUi() {
@@ -133,10 +230,42 @@ public class MainActivity extends Activity {
         heading.addView(text("MOCHI ROBOT", 23, Color.WHITE, true));
         heading.addView(text("MOBOT  •  ESP32-C3  •  OLED 128×64", 10, MUTED, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        soundButton = button("♫", false);
+        soundButton.setTextSize(19);
+        soundButton.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        soundLp.leftMargin = dp(8);
+        header.addView(soundButton, soundLp);
+        initSoundButton();
+        soundButton.setOnClickListener(v -> toggleSound());
         page.addView(header);
 
-        TextView intro = text("Ekspresi, Google Maps, dan Maps melalui file GPX.", 13, MUTED, false);
-        intro.setPadding(dp(2), dp(12), 0, dp(12));
+        LinearLayout hero = new LinearLayout(this);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setPadding(dp(16), dp(12), dp(10), dp(10));
+        GradientDrawable heroBackground = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF293548, 0xFF443C3B});
+        heroBackground.setCornerRadius(dp(20));
+        heroBackground.setStroke(dp(1), 0xFF596477);
+        hero.setBackground(heroBackground);
+        LinearLayout heroCopy = new LinearLayout(this);
+        heroCopy.setOrientation(LinearLayout.VERTICAL);
+        heroCopy.addView(text("TEMAN KECILMU SIAP", 10, ACCENT, true));
+        TextView heroTitle = text("Halo, aku Mochi!", 19, Color.WHITE, true);
+        heroTitle.setPadding(0, dp(5), 0, dp(4));
+        heroCopy.addView(heroTitle);
+        heroCopy.addView(text("Rawat mood • Jelajah rute • Terhubung ke robot", 10, 0xFFD2D9E4, false));
+        hero.addView(heroCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        hero.addView(new MochiMascotView(this), new LinearLayout.LayoutParams(dp(112), dp(108)));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.topMargin = dp(14);
+        heroLp.bottomMargin = dp(8);
+        page.addView(hero, heroLp);
+
+        TextView intro = text("Pilih aktivitas Mochi dari tiga menu di bawah ini.", 12, MUTED, false);
+        intro.setPadding(dp(3), dp(4), 0, dp(12));
         page.addView(intro);
 
         LinearLayout tabs = new LinearLayout(this);
@@ -183,7 +312,10 @@ public class MainActivity extends Activity {
         statusText.setPadding(dp(4), dp(8), dp(4), 0);
         page.addView(statusText);
 
-        setContentView(scroll);
+        rootLayout = new FrameLayout(this);
+        rootLayout.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(rootLayout);
     }
 
     private void showMode(String mode) {
@@ -197,9 +329,12 @@ public class MainActivity extends Activity {
         }
         if (modeContainer == null) return;
         modeContainer.removeAllViews();
+        modeContainer.setAlpha(0f);
+        modeContainer.setTranslationY(dp(10));
         if ("expression".equals(mode)) showOledMode();
         else if ("navigation".equals(mode)) showNavigationMode();
         else showGpxMode();
+        modeContainer.animate().alpha(1f).translationY(0f).setDuration(230).start();
     }
 
     private void showNavigationMode() {
@@ -889,12 +1024,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     robotText.setText(message);
                     networkHint.setText("Jalur lokal ke Mochi ditemukan. Panel ekspresi dan GPX siap digunakan.");
+                    playSfx(SFX_SUCCESS);
                     setStatus("Koneksi ke Mochi berhasil.");
                 });
             } catch (Exception e) {
                 String details = describeWifiNetworks();
                 runOnUiThread(() -> {
                     robotText.setText("Koneksi gagal");
+                    playSfx(SFX_ERROR);
                     networkHint.setText(connectionHelpText(details));
                     setStatus("Tidak dapat terhubung ke " + host + ". " + e.getMessage()
                             + ". " + connectionHelpText(details));
@@ -1060,6 +1197,11 @@ public class MainActivity extends Activity {
         result.setTextColor(primary ? 0xFF171A20 : Color.WHITE);
         result.setBackground(roundRect(primary ? ACCENT : 0xFF2A3240, 0xFF4B5668, 12));
         result.setPadding(dp(8), 0, dp(8), 0);
+        result.setElevation(dp(1));
+        result.setOnTouchListener((view, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) playSfx(SFX_TAP);
+            return false;
+        });
         return result;
     }
 
@@ -1067,7 +1209,8 @@ public class MainActivity extends Activity {
         LinearLayout result = new LinearLayout(this);
         result.setOrientation(LinearLayout.VERTICAL);
         result.setPadding(dp(14), dp(14), dp(14), dp(14));
-        result.setBackground(roundRect(CARD, 0xFF303A4A, 17));
+        result.setBackground(roundRect(CARD, 0xFF3A4658, 17));
+        result.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -1091,6 +1234,182 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private void drawMochi(Canvas canvas, float centerX, float centerY, float scale, float phase) {
+        int save = canvas.save();
+        float unit = getResources().getDisplayMetrics().density * scale;
+        canvas.translate(centerX, centerY);
+        canvas.scale(unit, unit);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        p.setColor(0x553B2C27);
+        canvas.drawOval(-25, 39, 25, 45, p);
+
+        p.setColor(0xFFF0D9B5);
+        canvas.save();
+        canvas.rotate((float) Math.sin(phase) * 22f, -12, 25);
+        canvas.drawRoundRect(-14, 18, -5, 35, 4, 4, p);
+        canvas.drawRoundRect(-16, 31, -3, 38, 4, 4, p);
+        canvas.restore();
+        canvas.save();
+        canvas.rotate((float) -Math.sin(phase) * 22f, 12, 25);
+        canvas.drawRoundRect(5, 18, 14, 35, 4, 4, p);
+        canvas.drawRoundRect(3, 31, 16, 38, 4, 4, p);
+        canvas.restore();
+
+        p.setColor(0xFFDCC6A8);
+        canvas.save();
+        canvas.rotate((float) -Math.sin(phase) * 18f, -20, 4);
+        canvas.drawRoundRect(-25, -2, -17, 17, 4, 4, p);
+        canvas.restore();
+        canvas.save();
+        canvas.rotate((float) Math.sin(phase) * 18f, 20, 4);
+        canvas.drawRoundRect(17, -2, 25, 17, 4, 4, p);
+        canvas.restore();
+
+        p.setColor(0xFFF7EBDD);
+        canvas.drawRoundRect(-22, -21, 22, 25, 11, 11, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        p.setColor(0xFFB99F7C);
+        canvas.drawRoundRect(-22, -21, 22, 25, 11, 11, p);
+        p.setStyle(Paint.Style.FILL);
+
+        p.setStrokeWidth(2.2f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(0xFFE9D7BD);
+        canvas.drawLine(0, -21, 0, -28, p);
+        p.setColor(CORAL);
+        canvas.drawCircle(0, -30, 3.2f, p);
+
+        p.setColor(0xFF263143);
+        canvas.drawRoundRect(-16, -14, 16, 12, 7, 7, p);
+        boolean blink = Math.abs(Math.sin(phase * 0.42f)) > 0.992f;
+        p.setColor(MINT);
+        if (blink) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.8f);
+            canvas.drawLine(-10, -3, -4, -3, p);
+            canvas.drawLine(4, -3, 10, -3, p);
+            p.setStyle(Paint.Style.FILL);
+        } else {
+            canvas.drawRoundRect(-10, -8, -5, 0, 2.5f, 2.5f, p);
+            canvas.drawRoundRect(5, -8, 10, 0, 2.5f, 2.5f, p);
+        }
+        p.setColor(CORAL);
+        canvas.drawCircle(-12, 5, 2.3f, p);
+        canvas.drawCircle(12, 5, 2.3f, p);
+        p.setColor(0xFFF8F2E9);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        Path smile = new Path();
+        smile.moveTo(-4, 5);
+        smile.quadTo(0, 10, 4, 5);
+        canvas.drawPath(smile, p);
+        p.setStyle(Paint.Style.FILL);
+
+        p.setColor(0xFFB79D7B);
+        canvas.drawRoundRect(-5, 16, 5, 20, 2, 2, p);
+        canvas.restoreToCount(save);
+    }
+
+    private void drawSparkle(Canvas canvas, float x, float y, float radius, int color) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        canvas.drawCircle(x, y, radius * 0.42f, p);
+        p.setStrokeWidth(Math.max(1f, radius * 0.16f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(x - radius, y, x + radius, y, p);
+        canvas.drawLine(x, y - radius, x, y + radius, p);
+    }
+
+    private final class MochiMascotView extends View {
+        MochiMascotView(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() * 0.55f;
+            float cy = getHeight() * 0.49f + (float) Math.sin(SystemClock.uptimeMillis() / 260.0) * dp(3);
+            Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            glow.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
+                    new int[]{0x003ED6BA, 0x333ED6BA, 0x003ED6BA}, null, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, dp(49), glow);
+            drawMochi(canvas, cx, cy, 1.22f, SystemClock.uptimeMillis() / 135.0f);
+            drawSparkle(canvas, dp(13), dp(22), dp(5), ACCENT);
+            drawSparkle(canvas, getWidth() - dp(15), dp(30), dp(4), CORAL);
+            if (isShown()) postInvalidateDelayed(40);
+        }
+    }
+
+    private final class IntroOverlay extends View {
+        private final long startedAt = SystemClock.uptimeMillis();
+
+        IntroOverlay(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            setClickable(true);
+            setFocusable(true);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            long elapsed = SystemClock.uptimeMillis() - startedAt;
+            float progress = Math.min(1f, elapsed / 3500f);
+            float width = getWidth();
+            float height = getHeight();
+            Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
+            background.setShader(new LinearGradient(0, 0, width, height,
+                    new int[]{0xFF101722, 0xFF202B3B, 0xFF3B3438}, null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, width, height, background);
+
+            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+            halo.setColor(0x223ED6BA);
+            canvas.drawCircle(width * 0.5f, height * 0.42f, Math.min(width, height) * 0.39f, halo);
+            Paint floor = new Paint(Paint.ANTI_ALIAS_FLAG);
+            floor.setColor(0xFF596174);
+            floor.setStrokeWidth(dp(1));
+            canvas.drawLine(dp(24), height * 0.68f, width - dp(24), height * 0.68f, floor);
+
+            float walk = Math.min(1f, elapsed / 2200f);
+            float x = -dp(85) + (width * 0.5f + dp(85)) * walk;
+            float bounce = (float) Math.sin(elapsed / 95.0f) * dp(5);
+            drawMochi(canvas, x, height * 0.53f + bounce, 2.05f, elapsed / 110.0f);
+
+            float textAlpha = Math.max(0f, Math.min(1f, (progress - 0.28f) * 3.2f));
+            Paint title = new Paint(Paint.ANTI_ALIAS_FLAG);
+            title.setColor(Color.WHITE);
+            title.setAlpha((int) (255 * textAlpha));
+            title.setTextAlign(Paint.Align.CENTER);
+            title.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
+            title.setTextSize(dp(30));
+            canvas.drawText("MOCHI", width * 0.5f, height * 0.78f, title);
+
+            Paint subtitle = new Paint(Paint.ANTI_ALIAS_FLAG);
+            subtitle.setColor(0xFFF0D9B5);
+            subtitle.setAlpha((int) (255 * textAlpha));
+            subtitle.setTextAlign(Paint.Align.CENTER);
+            subtitle.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            subtitle.setTextSize(dp(12));
+            canvas.drawText("Teman kecilmu sudah siap!", width * 0.5f, height * 0.78f + dp(25), subtitle);
+
+            drawSparkle(canvas, width * 0.22f, height * 0.34f, dp(8), ACCENT);
+            drawSparkle(canvas, width * 0.78f, height * 0.45f, dp(6), CORAL);
+            drawSparkle(canvas, width * 0.68f, height * 0.25f, dp(4), MINT);
+
+            float fade = Math.max(0f, Math.min(1f, (elapsed - 2950f) / 550f));
+            if (fade > 0f) {
+                Paint veil = new Paint(Paint.ANTI_ALIAS_FLAG);
+                veil.setColor(Color.BLACK);
+                veil.setAlpha((int) (255 * fade));
+                canvas.drawRect(0, 0, width, height, veil);
+            }
+            if (elapsed < 3500L && isShown()) postInvalidateDelayed(16);
+        }
+    }
 
     private static final class LimitedInputStream extends java.io.FilterInputStream {
         private final long limit;
@@ -1253,6 +1572,14 @@ public class MainActivity extends Activity {
         gpxTracking = false;
         stopGpxLocationUpdates();
         io.shutdownNow();
+        sfxHandler.removeCallbacksAndMessages(null);
+        if (sfxTone != null) {
+            try {
+                sfxTone.stopTone();
+                sfxTone.release();
+            } catch (RuntimeException ignored) { }
+            sfxTone = null;
+        }
         super.onDestroy();
     }
 }
