@@ -2128,27 +2128,37 @@ public class MainActivity extends Activity {
             paint.setStrokeWidth(dp(2));
             paint.setStrokeCap(Paint.Cap.ROUND);
 
-            if (slideProgress < 0.5f) {
-                paint.setStyle(Paint.Style.STROKE);
-                float inner = diameter * 0.16f;
-                float outer = diameter * 0.29f;
-                for (int ray = 0; ray < 8; ray++) {
-                    double angle = Math.PI * 2.0 * ray / 8.0;
-                    float x1 = centerX + (float) Math.cos(angle) * inner;
-                    float y1 = centerY + (float) Math.sin(angle) * inner;
-                    float x2 = centerX + (float) Math.cos(angle) * outer;
-                    float y2 = centerY + (float) Math.sin(angle) * outer;
-                    canvas.drawLine(x1, y1, x2, y2, paint);
-                }
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(centerX, centerY, diameter * 0.13f, paint);
-            } else {
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(centerX, centerY, diameter * 0.27f, paint);
-                paint.setColor(thumb);
-                canvas.drawCircle(centerX + diameter * 0.13f,
-                        centerY - diameter * 0.15f, diameter * 0.23f, paint);
+            float sunAlpha = 1f - slideProgress;
+            float moonAlpha = slideProgress;
+            float sunY = centerY - slideProgress * dp(8);
+            float moonY = centerY + (1f - slideProgress) * dp(8);
+            int sunColor = Color.argb(Math.round(255f * sunAlpha),
+                    Color.red(glyph), Color.green(glyph), Color.blue(glyph));
+            int moonColor = Color.argb(Math.round(255f * moonAlpha),
+                    Color.red(glyph), Color.green(glyph), Color.blue(glyph));
+            int moonCutout = Color.argb(Math.round(255f * moonAlpha),
+                    Color.red(thumb), Color.green(thumb), Color.blue(thumb));
+
+            paint.setColor(sunColor);
+            paint.setStyle(Paint.Style.STROKE);
+            float inner = diameter * 0.16f;
+            float outer = diameter * 0.29f;
+            for (int ray = 0; ray < 8; ray++) {
+                double angle = Math.PI * 2.0 * ray / 8.0;
+                float x1 = centerX + (float) Math.cos(angle) * inner;
+                float y1 = sunY + (float) Math.sin(angle) * inner;
+                float x2 = centerX + (float) Math.cos(angle) * outer;
+                float y2 = sunY + (float) Math.sin(angle) * outer;
+                canvas.drawLine(x1, y1, x2, y2, paint);
             }
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(centerX, sunY, diameter * 0.13f, paint);
+
+            paint.setColor(moonColor);
+            canvas.drawCircle(centerX, moonY, diameter * 0.27f, paint);
+            paint.setColor(moonCutout);
+            canvas.drawCircle(centerX + diameter * 0.13f,
+                    moonY - diameter * 0.15f, diameter * 0.23f, paint);
         }
     }
 
