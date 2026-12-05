@@ -86,7 +86,7 @@ ET.parse(icon); check("launcher icon XML parses", True)
 
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 
-check("four primary app destinations", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"','button("RIWAYAT"'))))
+check("four primary app destinations", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"','button("RIWAYAT"')))
 check("animated welcome intro runs at app launch without startup beeps", "showIntro();" in main and "class IntroOverlay" in main and "speakIntro" not in main)
 check("Mochi walking animation and animated hero mascot", "drawMochi(" in main and "class MochiMascotView" in main and "Halo, aku " in main and "getPetName()" in main)
 check("tab changes and generic clicks are silent", "playThemeSfx(" not in main and "SFX_TAP" not in main and "playThemeSfx(mode)" not in main)
