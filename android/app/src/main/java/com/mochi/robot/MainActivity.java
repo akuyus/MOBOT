@@ -136,7 +136,7 @@ public class MainActivity extends android.app.Activity {
         happy.setOnClickListener(v -> robotPost("/api/main", "k=senang"));
         surprise.setOnClickListener(v -> robotPost("/api/main", "k=kaget"));
 
-        LinearLayout row2 = new LinearLayout();
+        LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         Button sleep = button("TIDUR", false);
         Button wake = button("BANGUN", false);
