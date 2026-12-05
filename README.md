@@ -68,7 +68,7 @@ Riwayat trip bersifat lokal di perangkat, tidak diunggah ke cloud. Akurasi jarak
 
 ## Koneksi
 
-ESP32 membuat hotspot `mobo` di `192.168.4.1`; sandi bawaan `12121212`. Pengaturan default lama `Mochi-XXXX` / `mochi1234` dimigrasikan saat firmware pertama kali dijalankan; SSID dan sandi kustom pengguna dipertahankan. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
+ESP32 membuat hotspot `mobo` di `192.168.4.1` dengan sandi `12121212`. Pada boot pertama firmware versi ini, kredensial lama diganti satu kali ke nilai tersebut; setelahnya, perubahan SSID/sandi melalui panel firmware akan tetap tersimpan. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
 
 ## Build dan pemasangan
 

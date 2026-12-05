@@ -1251,24 +1251,21 @@ void muatPengaturan() {
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
   cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
-  String s = prefs.getString("ssid", "");
-  String p = prefs.getString("sandi", "");
-  bool migrateDefaults = false;
-  // Hanya nilai default lama yang dimigrasikan; kredensial kustom tetap dipertahankan.
-  if (s.length() == 0 || s.startsWith("Mochi-")) {
+  bool wifiMoboV3Applied = prefs.getBool("wmv3", false);
+  if (!wifiMoboV3Applied) {
+    // Terapkan nilai yang diminta sekali; sesudahnya perubahan lewat panel tetap disimpan.
     snprintf(cfg.ssid, sizeof cfg.ssid, "mobo");
-    migrateDefaults = true;
-  } else {
-    snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
-  }
-  if (p.length() == 0 || p == "mochi1234") {
     snprintf(cfg.sandi, sizeof cfg.sandi, "12121212");
-    migrateDefaults = true;
+    prefs.putBool("wmv3", true);
+    rapikanPengaturan();
+    simpanPengaturan();
   } else {
+    String s = prefs.getString("ssid", "mobo");
+    String p = prefs.getString("sandi", "12121212");
+    snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
     snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+    rapikanPengaturan();
   }
-  rapikanPengaturan();
-  if (migrateDefaults) simpanPengaturan();
 }
 
 void simpanPengaturan() {

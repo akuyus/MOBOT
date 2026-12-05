@@ -562,6 +562,7 @@ public class MainActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .putBoolean("trip_recording", true)
                     .putString("trip_recording_title", title)
+                    .putString("trip_recording_source", title.startsWith("Google Maps • ") ? "maps" : "gpx")
                     .putLong("trip_recording_started_at", System.currentTimeMillis())
                     .apply();
             setStatus("Mochi mulai merekam perjalanan secara lokal. Rekaman tetap berjalan saat Google Maps terbuka.");
@@ -1459,6 +1460,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
+        android.content.SharedPreferences tripPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (tripPrefs.getBoolean("trip_recording", false)
+                && "maps".equals(tripPrefs.getString("trip_recording_source", ""))) {
+            stopTripRecording();
+            setStatus("Anda kembali dari Google Maps. Perjalanan otomatis disimpan ke riwayat Mochi.");
+        }
         refreshTripHistory();
     }
 
