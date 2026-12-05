@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -32,6 +34,7 @@ import android.location.LocationManager;
 import android.provider.OpenableColumns;
 import android.util.Xml;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -45,7 +48,7 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
+import com.google.android.material.button.MaterialButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -55,6 +58,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.MaterialColors;
 
 import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
@@ -105,7 +109,7 @@ public class MainActivity extends Activity {
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
     private ScrollView mainScroll;
-    private Button soundButton;
+    private MaterialButton soundButton;
     private IntroOverlay introOverlay;
 
     private EditText hostInput;
@@ -121,10 +125,10 @@ public class MainActivity extends Activity {
     private Runnable restTimerTick;
     private long restTimerEnd = 0L;
     private LinearLayout modeContainer;
-    private Button expressionTab;
-    private Button mapsTab;
-    private Button gpxTab;
-    private Button historyTab;
+    private MaterialButton expressionTab;
+    private MaterialButton mapsTab;
+    private MaterialButton gpxTab;
+    private MaterialButton historyTab;
     private WebView oledWebView;
     private String activeMode = "expression";
     private ModePalette activePalette;
@@ -151,6 +155,40 @@ public class MainActivity extends Activity {
     }
 
     private ModePalette paletteForMode(String mode) {
+        ModePalette fallback = paletteForModeFallback(mode);
+        if (!shouldUseWallpaperPalette()) return fallback;
+
+        return new ModePalette(
+                materialColor(com.google.android.material.R.attr.colorSurface, fallback.background),
+                materialColor(com.google.android.material.R.attr.colorSurfaceContainerLow, fallback.card),
+                materialColor(com.google.android.material.R.attr.colorOutlineVariant, fallback.cardStroke),
+                materialColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback.muted),
+                materialColor(com.google.android.material.R.attr.colorOnSurface, fallback.text),
+                fallback.accent,
+                fallback.accentOn,
+                materialColor(com.google.android.material.R.attr.colorSurfaceContainer, fallback.innerCard),
+                materialColor(com.google.android.material.R.attr.colorSurfaceContainerHighest, fallback.input),
+                materialColor(com.google.android.material.R.attr.colorOutline, fallback.inputStroke),
+                materialColor(com.google.android.material.R.attr.colorSecondaryContainer, fallback.neutralButton),
+                materialColor(com.google.android.material.R.attr.colorOutlineVariant, fallback.neutralButtonStroke),
+                materialColor(com.google.android.material.R.attr.colorSurface, fallback.statusBar),
+                fallback.routeStart,
+                fallback.routeEnd);
+    }
+
+    private boolean shouldUseWallpaperPalette() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (nightMode == Configuration.UI_MODE_NIGHT_UNDEFINED) return false;
+        boolean systemLight = nightMode == Configuration.UI_MODE_NIGHT_NO;
+        return lightMode == systemLight;
+    }
+
+    private int materialColor(int attribute, int fallback) {
+        return MaterialColors.getColor(this, attribute, fallback);
+    }
+
+    private ModePalette paletteForModeFallback(String mode) {
         if (lightMode) {
             if ("navigation".equals(mode)) {
                 return new ModePalette(0xFFF1F8FB, 0xFFFFFFFF, 0xFFC8DFE7,
@@ -211,7 +249,7 @@ public class MainActivity extends Activity {
     private GpxPreviewView gpxPreview;
     private LinearLayout tripHistoryItems;
     private TextView tripRecordStatus;
-    private Button tripFinishButton;
+    private MaterialButton tripFinishButton;
     private String pendingMapDestination = "";
     private LocationManager locationManager;
     private LocationListener gpxLocationListener;
@@ -277,8 +315,12 @@ public class MainActivity extends Activity {
         if (soundButton == null) return;
         soundButton.setText(sfxEnabled ? "♫" : "×");
         soundButton.setContentDescription(sfxEnabled ? "Matikan efek suara" : "Nyalakan efek suara");
-        soundButton.setBackground(roundRect(sfxEnabled ? 0xFF394456 : 0xFF252C38,
-                sfxEnabled ? MINT : 0xFF4B5668, 13));
+        int fill = activePalette == null ? CARD
+                : (sfxEnabled ? activePalette.neutralButton : activePalette.card);
+        int foreground = activePalette == null ? MUTED
+                : (sfxEnabled ? activePalette.accent : activePalette.muted);
+        int stroke = activePalette == null ? 0xFF4B5668 : activePalette.cardStroke;
+        styleMaterialButton(soundButton, fill, foreground, stroke, 16);
     }
 
     private void toggleSound() {
@@ -536,7 +578,7 @@ public class MainActivity extends Activity {
         hostInput = input(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString("robot_host", "192.168.4.1"), "Alamat robot, contoh 192.168.4.1");
         connection.addView(hostInput);
-        Button connect = button("UJI KONEKSI KE MOCHI", true);
+        MaterialButton connect = button("UJI KONEKSI KE MOCHI", true);
         connection.addView(connect, matchHeight(dp(46)));
         connect.setOnClickListener(v -> testRobotConnection());
         robotText = text("Belum terhubung", 12, MUTED, false);
@@ -553,12 +595,12 @@ public class MainActivity extends Activity {
         LinearLayout profileCard = card();
         profileCard.addView(sectionTitle("MOCHI BUDDY  •  PROFIL APLIKASI"));
         profileCard.addView(text("Pendamping personal untuk robot Mochi berbasis ESP32-C3 dan satu layar OLED SSD1306 128×64. Atur ekspresi dan kebiasaan, rawat mood virtual, kendalikan robot lewat Wi-Fi lokal, dan jelajahi rute GPX.", 12, MUTED, false));
-        Button about = button("PROFIL, FITUR & PERANGKAT", false);
+        MaterialButton about = button("PROFIL, FITUR & PERANGKAT", false);
         LinearLayout.LayoutParams aboutLp = matchHeight(dp(42));
         aboutLp.topMargin = dp(10);
         profileCard.addView(about, aboutLp);
         about.setOnClickListener(v -> showAppProfile());
-        Button renamePet = button("GANTI NAMA PET", false);
+        MaterialButton renamePet = button("GANTI NAMA PET", false);
         LinearLayout.LayoutParams renameLp = matchHeight(dp(40));
         renameLp.topMargin = dp(7);
         profileCard.addView(renamePet, renameLp);
@@ -623,30 +665,28 @@ public class MainActivity extends Activity {
         if (view == null || activePalette == null) return;
         Object tag = view.getTag();
         if ("mochi-card".equals(tag)) {
-            view.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 19));
-        } else if ("mochi-tab-selected".equals(tag) && view instanceof Button) {
-            Button target = (Button) view;
-            target.setTextColor(activePalette.accentOn);
-            target.setBackground(roundRect(activePalette.accent, activePalette.accent, 14));
-        } else if ("mochi-tab-idle".equals(tag) && view instanceof Button) {
-            Button target = (Button) view;
-            target.setTextColor(activePalette.muted);
-            target.setBackground(roundRect(activePalette.neutralButton,
-                    activePalette.neutralButtonStroke, 14));
-        } else if ("mochi-primary-button".equals(tag) && view instanceof Button) {
-            Button target = (Button) view;
-            target.setTextColor(activePalette.accentOn);
-            target.setBackground(roundRect(activePalette.accent, activePalette.accent, 14));
-        } else if ("mochi-neutral-button".equals(tag) && view instanceof Button) {
-            Button target = (Button) view;
-            target.setTextColor(activePalette.text);
-            target.setBackground(roundRect(activePalette.neutralButton,
-                    activePalette.neutralButtonStroke, 14));
+            view.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 24));
+        } else if ("mochi-tab-selected".equals(tag) && view instanceof MaterialButton) {
+            MaterialButton target = (MaterialButton) view;
+            styleMaterialButton(target, activePalette.accent, activePalette.accentOn,
+                    activePalette.accent, 24);
+        } else if ("mochi-tab-idle".equals(tag) && view instanceof MaterialButton) {
+            MaterialButton target = (MaterialButton) view;
+            styleMaterialButton(target, activePalette.neutralButton, activePalette.muted,
+                    activePalette.neutralButtonStroke, 24);
+        } else if ("mochi-primary-button".equals(tag) && view instanceof MaterialButton) {
+            MaterialButton target = (MaterialButton) view;
+            styleMaterialButton(target, activePalette.accent, activePalette.accentOn,
+                    activePalette.accent, 24);
+        } else if ("mochi-neutral-button".equals(tag) && view instanceof MaterialButton) {
+            MaterialButton target = (MaterialButton) view;
+            styleMaterialButton(target, activePalette.neutralButton, activePalette.text,
+                    activePalette.neutralButtonStroke, 24);
         } else if ("mochi-input".equals(tag) && view instanceof EditText) {
             EditText edit = (EditText) view;
             edit.setTextColor(activePalette.text);
             edit.setHintTextColor(activePalette.muted);
-            edit.setBackground(roundRect(activePalette.input, activePalette.inputStroke, 11));
+            edit.setBackground(roundRect(activePalette.input, activePalette.inputStroke, 12));
         } else if ("mochi-section-title".equals(tag) && view instanceof TextView) {
             ((TextView) view).setTextColor(activePalette.accent);
         } else if ("mochi-hero".equals(tag)) {
@@ -720,8 +760,8 @@ public class MainActivity extends Activity {
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
-        Button start = button("BUKA GOOGLE MAPS", true);
-        Button stop = button("SELESAI", false);
+        MaterialButton start = button("BUKA GOOGLE MAPS", true);
+        MaterialButton stop = button("SELESAI", false);
         buttons.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1));
         LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(48), 1);
         stopLp.leftMargin = dp(8);
@@ -809,7 +849,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         itemsLp.topMargin = dp(10);
         history.addView(tripHistoryItems, itemsLp);
-        Button clear = button("HAPUS SEMUA RIWAYAT", false);
+        MaterialButton clear = button("HAPUS SEMUA RIWAYAT", false);
         LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
         clearLp.topMargin = dp(10);
         history.addView(clear, clearLp);
@@ -875,10 +915,10 @@ public class MainActivity extends Activity {
 
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
-        Button happy = button("SENANG", false);
-        Button surprise = button("KAGET", false);
-        Button sleep = button("TIDUR", false);
-        Button wake = button("BANGUN", false);
+        MaterialButton happy = button("SENANG", false);
+        MaterialButton surprise = button("KAGET", false);
+        MaterialButton sleep = button("TIDUR", false);
+        MaterialButton wake = button("BANGUN", false);
         quick.addView(happy, new LinearLayout.LayoutParams(0, dp(44), 1));
         LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, dp(44), 1);
         q2.leftMargin = dp(5);
@@ -915,8 +955,8 @@ public class MainActivity extends Activity {
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        Button refresh = button("MUAT ULANG PANEL", false);
-        Button guide = button("WIRING & KODE", true);
+        MaterialButton refresh = button("MUAT ULANG PANEL", false);
+        MaterialButton guide = button("WIRING & KODE", true);
         toolbar.addView(refresh, new LinearLayout.LayoutParams(0, dp(44), 1));
         LinearLayout.LayoutParams guideLp = new LinearLayout.LayoutParams(0, dp(44), 1);
         guideLp.leftMargin = dp(7);
@@ -988,7 +1028,7 @@ public class MainActivity extends Activity {
         introCard.addView(text(
                 "Pilih wajah untuk menampilkan animasi langsung pada OLED. Ada 40 ekspresi aktif yang bisa dipanggil kapan saja; empat perilaku tambahan muncul otomatis saat Mochi mengantuk atau tidur.",
                 12, MUTED, false));
-        Button random = button("✦  KEJUTKAN AKU — EKSPRESI ACAK", true);
+        MaterialButton random = button("✦  KEJUTKAN AKU — EKSPRESI ACAK", true);
         LinearLayout.LayoutParams randomLp = matchHeight(dp(44));
         randomLp.topMargin = dp(10);
         introCard.addView(random, randomLp);
@@ -1031,8 +1071,8 @@ public class MainActivity extends Activity {
                 12, MUTED, false));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        Button sleepy = button("MULAI MENGANTUK", false);
-        Button dream = button("MULAI TIDUR", true);
+        MaterialButton sleepy = button("MULAI MENGANTUK", false);
+        MaterialButton dream = button("MULAI TIDUR", true);
         row.addView(sleepy, new LinearLayout.LayoutParams(0, dp(44), 1));
         LinearLayout.LayoutParams dreamLp = new LinearLayout.LayoutParams(0, dp(44), 1);
         dreamLp.leftMargin = dp(7);
@@ -1061,11 +1101,11 @@ public class MainActivity extends Activity {
                 final String code = codes[i];
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.HORIZONTAL);
-                Button expression = button(label, false);
+                MaterialButton expression = button(label, false);
                 expression.setTextSize(10);
                 expression.setMinHeight(dp(43));
                 cell.addView(expression, new LinearLayout.LayoutParams(0, dp(45), 1));
-                Button star = button(isFavoriteExpression(code) ? "★" : "☆", false);
+                MaterialButton star = button(isFavoriteExpression(code) ? "★" : "☆", false);
                 star.setTextSize(15);
                 LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(42), dp(45));
                 starLp.leftMargin = dp(4);
@@ -1190,7 +1230,7 @@ public class MainActivity extends Activity {
                 favoriteButtonsContainer.addView(text("Belum ada favorit. Tekan ☆ di samping ekspresi untuk menyimpannya.", 11, MUTED, false));
             } else {
                 for (String code : favorites) {
-                    Button item = button("★  " + expressionLabel(code), false);
+                    MaterialButton item = button("★  " + expressionLabel(code), false);
                     favoriteButtonsContainer.addView(item, matchHeight(dp(40)));
                     item.setOnClickListener(v -> playSavedExpression(code));
                 }
@@ -1207,7 +1247,7 @@ public class MainActivity extends Activity {
                 int count = Math.min(3, recent.size());
                 for (int i = 0; i < count; i++) {
                     String code = recent.get(i);
-                    Button item = button(expressionLabel(code), false);
+                    MaterialButton item = button(expressionLabel(code), false);
                     LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0, dp(40), 1);
                     if (i > 0) itemLp.leftMargin = dp(5);
                     row.addView(item, itemLp);
@@ -1277,14 +1317,14 @@ public class MainActivity extends Activity {
         int[] options = {5, 10, 15};
         for (int i = 0; i < options.length; i++) {
             final int minutes = options[i];
-            Button start = button(minutes + " MENIT", false);
+            MaterialButton start = button(minutes + " MENIT", false);
             LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(42), 1);
             if (i > 0) item.leftMargin = dp(6);
             timerButtons.addView(start, item);
             start.setOnClickListener(v -> startRestTimer(minutes));
         }
         timer.addView(timerButtons);
-        Button cancel = button("HENTIKAN TIMER", false);
+        MaterialButton cancel = button("HENTIKAN TIMER", false);
         LinearLayout.LayoutParams cancelLp = matchHeight(dp(40));
         cancelLp.topMargin = dp(7);
         timer.addView(cancel, cancelLp);
@@ -1295,7 +1335,7 @@ public class MainActivity extends Activity {
         journal.addView(sectionTitle("JURNAL AKTIVITAS MOCHI"));
         journalSummary = text("", 11, MUTED, false);
         journal.addView(journalSummary);
-        Button clear = button("HAPUS JURNAL", false);
+        MaterialButton clear = button("HAPUS JURNAL", false);
         LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
         clearLp.topMargin = dp(9);
         journal.addView(clear, clearLp);
@@ -1348,7 +1388,7 @@ public class MainActivity extends Activity {
         routeCard.addView(sectionTitle("MAPS VIA GPX"));
         routeCard.addView(text("Pilih file .gpx dari Download, File, WhatsApp, atau Drive. MOBOT akan memvalidasi dokumen, memuat titik koordinat, dan menampilkan pratinjau rute sebelum GPS dimulai.", 12, MUTED, false));
 
-        Button choose = button("UNGGAH FILE GPX DARI HP", true);
+        MaterialButton choose = button("UNGGAH FILE GPX DARI HP", true);
         routeCard.addView(choose, matchHeight(dp(46)));
         choose.setOnClickListener(v -> openGpxPicker());
 
@@ -1366,8 +1406,8 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button start = button("MULAI IKUTI GPX", true);
-        Button stop = button("HENTIKAN", false);
+        MaterialButton start = button("MULAI IKUTI GPX", true);
+        MaterialButton stop = button("HENTIKAN", false);
         actions.addView(start, new LinearLayout.LayoutParams(0, dp(46), 1));
         LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(46), 1);
         stopLp.leftMargin = dp(7);
@@ -1699,12 +1739,12 @@ public class MainActivity extends Activity {
         modeContainer.removeAllViews();
 
         LinearLayout head = card();
-        Button back = button("‹  KEMBALI KE KONTROL OLED", false);
+        MaterialButton back = button("‹  KEMBALI KE KONTROL OLED", false);
         head.addView(back, matchHeight(dp(44)));
         back.setOnClickListener(v -> showMode("expression"));
         head.addView(sectionTitle("PANDUAN WIRING MOCHI V2"));
         head.addView(text("Board: ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Gunakan tegangan 3,3 V dan cocokkan label pin sebelum menyolder.", 12, MUTED, false));
-        Button copyWiring = button("SALIN DIAGRAM WIRING", false);
+        MaterialButton copyWiring = button("SALIN DIAGRAM WIRING", false);
         head.addView(copyWiring, matchHeight(dp(42)));
         copyWiring.setOnClickListener(v -> {
             try {
@@ -1735,8 +1775,8 @@ public class MainActivity extends Activity {
         code.addView(text("Source firmware yang sama dengan paket build MOBOT ini disertakan di dalam aplikasi sebagai MochiRobot_v2.ino.", 12, MUTED, false));
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button show = button("TAMPILKAN KODE", true);
-        Button copy = button("SALIN KODE", false);
+        MaterialButton show = button("TAMPILKAN KODE", true);
+        MaterialButton copy = button("SALIN KODE", false);
         actions.addView(show, new LinearLayout.LayoutParams(0, dp(46), 1));
         LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(46), 1);
         copyLp.leftMargin = dp(8);
@@ -2057,14 +2097,14 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
 
-    private void styleTab(Button target, boolean selected) {
+    private void styleTab(MaterialButton target, boolean selected) {
         if (target == null || activePalette == null) return;
-        target.setBackground(roundRect(
-                selected ? activePalette.accent : activePalette.neutralButton,
-                selected ? activePalette.accent : activePalette.neutralButtonStroke, 14));
-        target.setTextColor(selected ? activePalette.accentOn : activePalette.muted);
+        int fill = selected ? activePalette.accent : activePalette.neutralButton;
+        int foreground = selected ? activePalette.accentOn : activePalette.muted;
+        int stroke = selected ? activePalette.accent : activePalette.neutralButtonStroke;
+        styleMaterialButton(target, fill, foreground, stroke, 24);
         target.setTextSize(12);
-        target.setMinHeight(dp(44));
+        target.setMinHeight(dp(48));
         target.setTag(selected ? "mochi-tab-selected" : "mochi-tab-idle");
     }
 
@@ -2322,8 +2362,8 @@ public class MainActivity extends Activity {
         return edit;
     }
 
-    private Button button(String label, boolean primary) {
-        Button result = new Button(this);
+    private MaterialButton button(String label, boolean primary) {
+        MaterialButton result = new MaterialButton(this);
         result.setText(label);
         result.setTextSize(12);
         result.setAllCaps(false);
@@ -2332,15 +2372,29 @@ public class MainActivity extends Activity {
         int primaryText = activePalette == null ? 0xFF10221D : activePalette.accentOn;
         int neutralFill = activePalette == null ? 0xFF20323A : activePalette.neutralButton;
         int neutralStroke = activePalette == null ? 0xFF344B50 : activePalette.neutralButtonStroke;
-        result.setTextColor(primary ? primaryText
-                : (activePalette == null ? 0xFFE8F0ED : activePalette.text));
-        result.setBackground(roundRect(primary ? primaryFill : neutralFill,
-                primary ? primaryFill : neutralStroke, 14));
+        int fill = primary ? primaryFill : neutralFill;
+        int foreground = primary ? primaryText
+                : (activePalette == null ? 0xFFE8F0ED : activePalette.text);
+        int stroke = primary ? fill : neutralStroke;
+        styleMaterialButton(result, fill, foreground, stroke, 24);
         result.setTag(primary ? "mochi-primary-button" : "mochi-neutral-button");
+        result.setInsetTop(0);
+        result.setInsetBottom(0);
         result.setPadding(dp(10), 0, dp(10), 0);
-        result.setMinHeight(dp(44));
+        result.setMinHeight(dp(48));
         result.setElevation(dp(1));
         return result;
+    }
+
+    private void styleMaterialButton(MaterialButton target, int fill, int foreground,
+                                     int stroke, int radiusDp) {
+        target.setTextColor(foreground);
+        target.setBackgroundTintList(ColorStateList.valueOf(fill));
+        target.setStrokeColor(ColorStateList.valueOf(stroke));
+        target.setStrokeWidth(stroke == fill ? 0 : dp(1));
+        target.setCornerRadius(dp(radiusDp));
+        target.setRippleColor(ColorStateList.valueOf(
+                MaterialColors.compositeARGBWithAlpha(fill, 40)));
     }
 
     private LinearLayout card() {
@@ -2349,7 +2403,7 @@ public class MainActivity extends Activity {
         result.setPadding(dp(16), dp(16), dp(16), dp(16));
         result.setBackground(roundRect(
                 activePalette == null ? CARD : activePalette.card,
-                activePalette == null ? 0xFF30464B : activePalette.cardStroke, 19));
+                activePalette == null ? 0xFF30464B : activePalette.cardStroke, 24));
         result.setTag("mochi-card");
         result.setElevation(dp(1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
