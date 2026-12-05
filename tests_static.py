@@ -86,7 +86,7 @@ ET.parse(icon); check("launcher icon XML parses", True)
 
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 
-check("three primary app tabs", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"')))
+check("four primary app destinations", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"','button("RIWAYAT"'))))
 check("animated welcome intro runs at app launch without startup beeps", "showIntro();" in main and "class IntroOverlay" in main and "speakIntro" not in main)
 check("Mochi walking animation and animated hero mascot", "drawMochi(" in main and "class MochiMascotView" in main and "Halo, aku " in main and "getPetName()" in main)
 check("tab changes and generic clicks are silent", "playThemeSfx(" not in main and "SFX_TAP" not in main and "playThemeSfx(mode)" not in main)
@@ -108,7 +108,8 @@ check("main content transitions are animated", "modeContainer.animate().alpha(1f
 check("expression mode has its own visual theme", "MOCHI EXPRESSIONS" in main and "Ekspresi, mood & kebutuhan" in main)
 check("Google Maps mode uses a city road theme", "GOOGLE MAPS" in main and "Jelajahi jalanan kota" in main and "DashPathEffect" in main)
 check("GPX mode uses a mountain and nature theme", "MAPS VIA GPX" in main and "Jelajah alam & pegunungan" in main)
-check("one consistent background and shared selected-tab palette", "mainScroll.setBackgroundColor(BG)" in main and "selected ? MINT" in main)
+check("four distinct mode palettes drive page and selected-tab surfaces", all(x in main for x in ("0xFFF5B4D5", "0xFF83DDF2", "0xFFB1DC91", "0xFFFFD18A")) and "mainScroll.setBackgroundColor(activePalette.background)" in main and "selected ? activePalette.accent" in main)
+check("History is a dedicated destination with its own screen", "showHistoryMode()" in main and "private void showHistoryMode()" in main and "SFX_THEME_HISTORY" in main)
 check("GPX upload entry and picker", 'button("UNGGAH FILE GPX DARI HP"' in main and "Intent.ACTION_OPEN_DOCUMENT" in main)
 check("GPX upload has root validation and 10 MB cap", "validGpxRoot" in main and "MAX_GPX_BYTES" in main and "LimitedInputStream" in main and "FEATURE_PROCESS_DOCDECL" in main)
 check("GPX import and foreground GPS", "Intent.ACTION_OPEN_DOCUMENT" in main and "XmlPullParser" in main and "requestLocationUpdates(LocationManager.GPS_PROVIDER" in main)
