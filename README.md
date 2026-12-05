@@ -22,9 +22,11 @@ Periksa kembali pinout board clone dan spesifikasi modul TFT sebelum menyolder.
 
 ## Navigasi
 
-Aplikasi menggunakan Google Navigation SDK Android untuk memperoleh instruksi turn-by-turn dan mengirimkannya ke endpoint lokal ESP32 `POST /api/nav`. TFT menampilkan instruksi ringkas, sementara OLED tetap menjalankan wajah/animasi Mochi.
+Aplikasi membuka Google Maps eksternal melalui Android Intent/URI dengan tujuan yang dimasukkan pengguna. Google Maps menangani GPS, rute, suara, perubahan rute, jarak ke manuver, dan instruksi belokan di ponsel.
 
-ESP32 Access Point lokal tidak menyediakan internet. Ponsel Android tetap memerlukan GPS dan koneksi internet. Perilaku data seluler bersamaan dengan Wi-Fi lokal harus diuji pada ponsel target.
+**Batas TFT:** Intent pembuka Maps hanya menyerahkan tujuan. Aplikasi MOBOT tidak menerima feed langkah navigasi dari aplikasi Google Maps, sehingga tidak dapat mengirim belokan, jarak ke belokan berikutnya, nama jalan, ETA, atau reroute secara real-time. TFT hanya menampilkan status bahwa navigasi berlangsung di Google Maps pada HP. Integrasi petunjuk belokan ke TFT membutuhkan mesin navigasi/API yang memang menyediakan data turn-by-turn untuk aplikasi MOBOT (misalnya Navigation SDK), bukan sekadar membuka aplikasi Maps.
+
+ESP32 Access Point lokal tidak menyediakan internet. Google Maps tetap memerlukan koneksi internet dan layanan lokasi pada ponsel. Sebagian ponsel dapat mempertahankan data seluler saat tersambung ke Wi-Fi tanpa internet, tetapi perilakunya bergantung pada perangkat dan pengaturan; uji pada ponsel Android target.
 
 ## Build
 
