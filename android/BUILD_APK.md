@@ -1,17 +1,12 @@
 # Build APK MOBOT melalui GitHub Actions
 
-Workflow `.github/workflows/build.yml` disiapkan untuk membangun APK Android dan mengompilasi firmware ESP32-C3 setiap ada push ke `main`, atau saat dijalankan manual.
+Workflow `.github/workflows/build.yml` membangun APK Android dan mengompilasi firmware ESP32-C3 setiap ada push ke `main`, atau saat dijalankan manual.
 
-## Google Navigation SDK
+## Navigasi Google Maps eksternal
 
-Untuk navigasi langsung, buat Google Cloud project, aktifkan billing dan Navigation SDK for Android, lalu buat API key yang dibatasi untuk package `com.mochi.robot` dan API Navigation SDK.
+Aplikasi MOBOT memakai Android Intent untuk membuka Google Maps dengan tujuan yang dimasukkan. Tidak ada Google Maps API key, Google Cloud project, atau kartu pembayaran yang diperlukan oleh MOBOT untuk cara ini. Ponsel tetap perlu koneksi internet dan izin/lokasi yang dikelola Google Maps.
 
-Simpan key di GitHub:
-**Settings → Secrets and variables → Actions → New repository secret**
-- Name: `MOCHI_MAPS_API_KEY`
-- Secret: API key Google yang dibatasi.
-
-Jangan commit API key ke source. Jika secret belum disetel, workflow menggunakan placeholder dan APK yang dihasilkan tidak memiliki akses navigasi Google aktif.
+Google Maps eksternal merupakan navigasi di ponsel. MOBOT tidak bisa membaca instruksi belokan, jarak ke belokan berikutnya, nama jalan, ETA, atau perubahan rute dari sesi Maps melalui intent pembuka. TFT hanya menampilkan status “GOOGLE MAPS / Petunjuk belok di HP / TFT tidak menerima data”. Tombol **SELESAI** menghapus status pada TFT; tombol itu tidak menghentikan aplikasi Google Maps.
 
 ## Mengunduh APK dari iPhone
 
@@ -19,8 +14,8 @@ Jangan commit API key ke source. Jika secret belum disetel, workflow menggunakan
 2. Pilih workflow **Build MOBOT** dan run terbaru.
 3. Tunggu job **Build Android APK** sukses.
 4. Unduh artifact `MOBOT-debug-apk`.
-5. Pasang APK di perangkat Android. APK tidak dapat dipasang pada iPhone.
+5. Pasang APK pada perangkat Android. APK tidak dapat dipasang pada iPhone.
 
 ## Catatan
 
-Job firmware mengompilasi sketch di folder `firmware` untuk board ESP32-C3. Build CI bukan pengujian hardware. OLED, TFT, Wi-Fi, GPS, izin lokasi, dan koneksi navigasi tetap harus diuji pada perangkat sebenarnya.
+Job firmware mengompilasi sketch di folder `firmware` untuk board ESP32-C3. Build CI bukan pengujian hardware. Uji OLED, TFT, Wi-Fi, kontrol robot, handoff ke Google Maps, dan koneksi internet pada perangkat sebenarnya. Pastikan penggunaan Google Maps dan layar tidak mengganggu konsentrasi saat berkendara.
