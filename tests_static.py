@@ -69,7 +69,7 @@ def check(name, condition):
 check("single OLED firmware", "#include <Adafruit_ST7735.h>" not in fw and "tft." not in fw and "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 check("GPX navigation API retained", 'server.on("/api/gpx", HTTP_POST, hGpx);' in fw)
 check("three-minute idle anger", "DIAM_MARAH_MS=180000UL" in fw and "cekMoodMarah(now)" in fw)
-check("needs API exposes all three bars", all(k in fw for k in ('"lapar":%u','"haus":%u','"capek":%u')))
+check("needs API exposes all three bars", all(k in fw for k in (r'\"lapar\":', r'\"haus\":', r'\"capek\":')))
 check("care API and four UI buttons", 'server.on("/api/rawat", HTTP_POST, hRawat);' in fw and all(k in fw for k in ('id="beriMakan"','id="beriMinum"','id="temani"','id="istirahatkan"')))
 check("AOD hint in the web panel", 'data-nol="AOD selalu aktif"' in fw)
 check("firmware is packaged byte-for-byte", (assets / "MochiRobot_v2.ino").read_text(encoding="utf-8") == fw)
