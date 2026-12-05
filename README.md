@@ -1,4 +1,4 @@
-# Mochi Buddy — Robot Companion (MOBOT) v2.8.0
+# Mochi Buddy — Robot Companion (MOBOT) v2.9.0
 
 **Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
@@ -6,8 +6,9 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 
 ## Fitur aplikasi
 
-- **Galeri ekspresi** — 27 ekspresi bawaan firmware, ekspresi acak, mode mengantuk/tidur, serta pilihan favorit dan riwayat ekspresi terakhir.
+- **Galeri ekspresi** — 40 ekspresi aktif dan 4 perilaku fase mengantuk/tidur (44 entri firmware), mencakup gerak mata, emosi, reaksi perawatan, dan aksi lucu. Ekspresi acak tersedia bersama favorit dan riwayat ekspresi terakhir.
 - **Favorit lokal** — tandai ekspresi dengan ikon bintang. Daftar favorit dan ekspresi terakhir disimpan di HP, tidak dikirim ke server.
+- **RNG yang tidak monoton** — pemilihan idle menggunakan bobot sesuai fase aktif/ngantuk/tidur, menghindari lima ekspresi terakhir, dan memberi variasi durasi setiap pemutaran. Kedipan, lirik, getaran mikro, arah gerak, dan jeda aksi juga memakai RNG.
 - **Jurnal Mochi** — catatan lokal berisi aktivitas ekspresi, favorit, dan timer istirahat terakhir. Maksimal 12 entri ditampilkan/dipertahankan.
 - **Timer istirahat** — pilihan 5, 10, atau 15 menit dengan hitung mundur di dalam aplikasi. Timer ini bukan alarm latar belakang terjadwal; biarkan aplikasi tetap aktif.
 - **Kebutuhan dan mood** — simulasi lapar, haus, capek, kemarahan karena idle, serta tindakan makan/minum/bermain/istirahat.
@@ -22,7 +23,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **2.8.0**  
+Versi aplikasi: **2.9.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
