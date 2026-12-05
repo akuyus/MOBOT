@@ -401,7 +401,10 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         quickLp.topMargin = dp(12);
         panelCard.addView(quick, quickLp);
-        happy.setOnClickListener(v -> robotPost("/api/main", "k=senang"));
+        happy.setOnClickListener(v -> {
+            playSfx(SFX_HAPPY);
+            robotPost("/api/main", "k=senang");
+        });
         surprise.setOnClickListener(v -> robotPost("/api/main", "k=kaget"));
         sleep.setOnClickListener(v -> robotPost("/api/aksi", "a=tidur"));
         wake.setOnClickListener(v -> robotPost("/api/aksi", "a=bangun"));
@@ -963,14 +966,17 @@ public class MainActivity extends Activity {
         mapsIntent.setPackage("com.google.android.apps.maps");
         try {
             startActivity(mapsIntent);
+            playSfx(SFX_NAVIGATION);
             setStatus("Google Maps dibuka di HP. OLED tetap menampilkan ekspresi Mochi.");
         } catch (Exception mapsNotAvailable) {
             Uri webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
                     + Uri.encode(destination) + "&travelmode=driving&dir_action=navigate");
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, webUri));
+                playSfx(SFX_NAVIGATION);
                 setStatus("Google Maps dibuka melalui browser. Data belokan tidak dikirim ke OLED.");
             } catch (Exception e) {
+                playSfx(SFX_ERROR);
                 setStatus("Google Maps/browser tidak dapat dibuka: " + e.getMessage());
             }
         }
