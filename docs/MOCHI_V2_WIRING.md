@@ -1,4 +1,4 @@
-# MOBOT — Wiring OLED
+# MOBOT — Wiring OLED dan tiga bagian aplikasi
 
 Board: **ESP32-C3 SuperMini**. Robot memakai satu layar **OLED SSD1306 128×64 I²C**; TFT tidak digunakan.
 
@@ -11,13 +11,27 @@ Board: **ESP32-C3 SuperMini**. Robot memakai satu layar **OLED SSD1306 128×64 I
 
 Gunakan catu 3,3 V yang sesuai dan satukan GND. Periksa urutan label modul dan board clone sebelum menyolder. Firmware mencoba alamat I²C 0x3C dan 0x3D.
 
+## Tiga bagian aplikasi
+
+1. **Ekspresi** — katalog ekspresi, mood, bar lapar/haus/capek, tombol makan/minum/bermain/istirahat, dan sakelar ON/OFF sistem kebutuhan.
+2. **Google Maps** — membuka Google Maps eksternal di HP.
+3. **Maps via GPX** — impor file GPX, pratinjau garis rute lokal, pelacakan GPS HP, arah kompas serta jarak ke titik berikutnya dikirim ke OLED.
+
 ## Kebutuhan virtual Mochi
+
 - Lapar bertambah 1 poin tiap 2 menit.
 - Haus bertambah 1 poin tiap 90 detik.
 - Capek bertambah saat terjaga dan berkurang 2 poin per menit saat tidur.
-- Diam tanpa interaksi selama 3 menit membuat Mochi marah sampai pengguna menyentuh tombol, memainkan ekspresi, memberi makan/minum, atau mengajaknya bermain.
-- Bar dan tombol rawat muncul pada panel OLED di aplikasi.
-- Nilai kebutuhan tersimpan pada Preferences ESP32; semuanya simulasi virtual, bukan data dari sensor fisik.
+- Diam tanpa interaksi selama 3 menit membuat Mochi marah sampai pengguna berinteraksi.
+- Sakelar OFF membekukan kenaikan kebutuhan dan mood marah otomatis; nilai terakhir tetap tersimpan.
+- Bar dan tombol rawat merupakan simulasi virtual, bukan data dari sensor fisik.
+
+## Maps via GPX
+
+Importer membaca track point (`trkpt`), route point (`rtept`), dan fallback waypoint (`wpt`). Pratinjau berupa garis rute offline tanpa peta jalan. GPS diperbarui saat aplikasi berada di depan; ketika aplikasi pindah ke latar belakang atau layar terkunci, pembaruan dijeda dan dilanjutkan ketika aplikasi dibuka lagi.
+
+Izin lokasi diminta ketika tombol **Mulai Ikuti GPX** ditekan, bukan saat aplikasi pertama kali dibuka.
 
 ## Wi-Fi lokal
-Hotspot `Mochi-XXXX`, alamat `192.168.4.1`, sandi bawaan `mochi1234` jika belum diubah. Sambungkan ponsel ke hotspot tersebut untuk mengirim kontrol lokal.
+
+Hotspot `Mochi-XXXX`, alamat `192.168.4.1`, sandi bawaan `mochi1234` jika belum diubah. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
