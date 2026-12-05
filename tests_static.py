@@ -84,6 +84,8 @@ ET.parse(icon); check("launcher icon XML parses", True)
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 
 check("three primary app tabs", all(x in main for x in ('button("EKSPRESI"','button("GOOGLE MAPS"','button("MAPS GPX"')))
+check("GPX upload entry and picker", 'button("UNGGAH FILE GPX DARI HP"' in main and "Intent.ACTION_OPEN_DOCUMENT" in main)
+check("GPX upload has root validation and 10 MB cap", "validGpxRoot" in main and "MAX_GPX_BYTES" in main and "LimitedInputStream" in main and "FEATURE_PROCESS_DOCDECL" in main)
 check("GPX import and foreground GPS", "Intent.ACTION_OPEN_DOCUMENT" in main and "XmlPullParser" in main and "requestLocationUpdates(LocationManager.GPS_PROVIDER" in main)
 check("GPX sends cues to firmware", 'robotPost("/api/gpx"' in main and 'server.on("/api/gpx", HTTP_POST, hGpx);' in fw)
 check("GPX permissions declared", 'android.permission.ACCESS_FINE_LOCATION' in manifest.read_text(encoding="utf-8") and 'android.permission.ACCESS_COARSE_LOCATION' in manifest.read_text(encoding="utf-8"))
