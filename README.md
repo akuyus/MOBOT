@@ -1,41 +1,43 @@
-# MOBOT — Mochi Robot v2.0
+# MOBOT — Mochi Robot v2.1
 
-Proyek privat untuk robot Mochi: firmware ESP32-C3, wajah dan animasi OLED, layar TFT untuk petunjuk navigasi, serta aplikasi Android.
+Aplikasi Android pribadi dan firmware ESP32-C3 untuk Mochi Robot dengan dua layar: OLED wajah animasi dan TFT status navigasi.
 
-## Struktur
+## Mode aplikasi
 
-- `firmware/MochiRobot_v2.ino` — firmware utama ESP32-C3.
-- `android/` — source aplikasi Android dan konfigurasi build.
-- `original-v1.0/` — arsip source awal.
-- `docs/MOCHI_V2_WIRING.md` — catatan wiring.
-- `VERIFIKASI.md` — batas hasil pemeriksaan dan pengujian.
-- `.github/workflows/build.yml` — workflow build APK dan kompilasi firmware.
+- **Navigasi** — memasukkan alamat/tujuan lalu membuka Google Maps eksternal. Google Maps mengurus rute dan instruksi di HP.
+- **Kontrol OLED** — membuka panel web asli dari firmware di dalam aplikasi. Panel ini mencakup katalog efek wajah, kategori, preset idle, intensitas aksi dan kedipan, kecerahan, jadwal ngantuk/tidur/layar mati, serta pengaturan Wi-Fi.
+- **Wiring & Kode** — tersedia dari mode OLED, berisi sambungan pin OLED/TFT dan salinan firmware `MochiRobot_v2.ino` yang disertakan di dalam APK.
 
-## Perangkat
+## Perangkat dan pin
 
-- ESP32-C3 SuperMini.
-- OLED SSD1306 128×64 I²C: SDA GPIO0, SCL GPIO1.
-- TFT ST7735S 80×160 SPI: SCK GPIO4, MOSI GPIO6, RES GPIO3, DC GPIO5, CS GPIO7.
-- Aplikasi pengendali adalah Android, bukan iOS.
+Board: ESP32-C3 SuperMini.
 
-Periksa kembali pinout board clone dan spesifikasi modul TFT sebelum menyolder.
+OLED SSD1306 128×64 I²C:
+- VCC → 3V3, GND → GND
+- SDA → GPIO0, SCL → GPIO1
 
-## Navigasi
+TFT ST7735S 80×160 SPI:
+- GND → GND, VCC → 3V3
+- SCK/SCL → GPIO4, MOSI/SDA → GPIO6
+- RES/RST → GPIO3, DC → GPIO5, CS → GPIO7
+- BLK → 3V3 hanya bila sesuai spesifikasi modul
 
-Aplikasi membuka Google Maps eksternal melalui Android Intent/URI dengan tujuan yang dimasukkan pengguna. Google Maps menangani GPS, rute, suara, perubahan rute, jarak ke manuver, dan instruksi belokan di ponsel.
+Periksa kembali pinout clone board dan tegangan modul sebelum menyolder. Label SCL/SDA pada TFT adalah clock/data SPI, bukan I²C.
 
-**Batas TFT:** Intent pembuka Maps hanya menyerahkan tujuan. Aplikasi MOBOT tidak menerima feed langkah navigasi dari aplikasi Google Maps, sehingga tidak dapat mengirim belokan, jarak ke belokan berikutnya, nama jalan, ETA, atau reroute secara real-time. TFT hanya menampilkan status bahwa navigasi berlangsung di Google Maps pada HP. Integrasi petunjuk belokan ke TFT membutuhkan mesin navigasi/API yang memang menyediakan data turn-by-turn untuk aplikasi MOBOT (misalnya Navigation SDK), bukan sekadar membuka aplikasi Maps.
+## Koneksi HP ke robot
 
-ESP32 Access Point lokal tidak menyediakan internet. Google Maps tetap memerlukan koneksi internet dan layanan lokasi pada ponsel. Sebagian ponsel dapat mempertahankan data seluler saat tersambung ke Wi-Fi tanpa internet, tetapi perilakunya bergantung pada perangkat dan pengaturan; uji pada ponsel Android target.
+Firmware membuat hotspot Wi-Fi sendiri dengan alamat `192.168.4.1`. Nama bawaan berbentuk `Mochi-XXXX` dan sandi bawaan `mochi1234` (kecuali pernah diubah dari panel pengaturan). HP harus tersambung ke hotspot Mochi untuk mengendalikan OLED/TFT. Pesan “Tidak ada internet” pada hotspot ini normal. Ketika Android memakai jaringan lain seperti `192.168.18.x`, aplikasi akan memberi tahu bahwa jalur ke `192.168.4.1` tidak ditemukan.
 
-## Build
+## Batas navigasi eksternal
 
-Workflow **Build MOBOT** berjalan pada push ke `main` atau dapat dijalankan manual dari tab Actions. APK debug diunduh dari artifact `MOBOT-debug-apk` jika job Android berhasil. Job firmware mengompilasi sketch untuk ESP32-C3.
+Intent hanya menyerahkan tujuan ke Google Maps. MOBOT tidak menerima data langkah belokan, jarak ke belokan berikutnya, nama jalan, ETA, atau reroute dari sesi Google Maps. TFT menampilkan penanda bahwa navigasi berjalan di HP; data petunjuk tidak dikirim otomatis ke TFT. Integrasi belokan ke TFT membutuhkan sumber navigasi/API turn-by-turn terpisah.
 
-Untuk navigasi Google aktif, tambahkan GitHub Actions secret `MOCHI_MAPS_API_KEY` berisi API key yang dibatasi untuk package `com.mochi.robot` dan Navigation SDK. Jangan commit API key.
+ESP32 AP lokal tidak menyediakan internet. Google Maps tetap memerlukan koneksi internet dan layanan lokasi pada HP. Dukungan data seluler bersamaan Wi-Fi tanpa internet berbeda antarperangkat Android dan harus diuji di HP target.
 
-## Status verifikasi
+## Build APK
 
-Pemeriksaan statis terdahulu mencatat 18 pemeriksaan lulus. Itu bukan bukti kompilasi. APK belum dapat dianggap tersedia sampai workflow Android berhasil; firmware juga belum dianggap teruji pada perangkat keras. Lihat `VERIFIKASI.md` dan `android/BUILD_APK.md`.
+Workflow **Build MOBOT** berjalan pada push ke `main` atau bisa dijalankan manual dari GitHub Actions. Jika job Android sukses, unduh artifact `MOBOT-debug-apk` dari run terbaru. APK dipasang pada Android, bukan iPhone.
+
+Build CI bukan pengujian perangkat keras. OLED, TFT, Wi-Fi, kontrol wajah, serta perilaku jaringan Android harus diuji pada robot/HP sebenarnya.
 
 Repositori ini privat untuk penggunaan pribadi.

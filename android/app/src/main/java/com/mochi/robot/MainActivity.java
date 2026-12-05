@@ -352,6 +352,17 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> showMode("oled"));
         head.addView(sectionTitle("PANDUAN WIRING MOCHI V2"));
         head.addView(text("Board: ESP32-C3 SuperMini. Semua modul menggunakan logika 3,3 V. Pastikan urutan label pin modul cocok dengan tabel sebelum menyolder.", 12, MUTED, false));
+        Button copyWiring = button("SALIN DIAGRAM WIRING", false);
+        head.addView(copyWiring, matchHeight(dp(42)));
+        copyWiring.setOnClickListener(v -> {
+            try {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("MOCHI_WIRING.md", readAsset("MOCHI_WIRING.md")));
+                toast("Diagram wiring disalin");
+            } catch (Exception e) {
+                toast("Panduan wiring tidak dapat dibaca");
+            }
+        });
         modeContainer.addView(head);
 
         LinearLayout oled = card();

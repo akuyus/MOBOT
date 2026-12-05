@@ -1,21 +1,30 @@
-# Build APK MOBOT melalui GitHub Actions
+# Build APK MOBOT
 
-Workflow `.github/workflows/build.yml` membangun APK Android dan mengompilasi firmware ESP32-C3 setiap ada push ke `main`, atau saat dijalankan manual.
+Workflow `.github/workflows/build.yml` membangun APK Android dan mengompilasi firmware ESP32-C3 pada setiap push ke `main`, atau saat dijalankan manual.
 
-## Navigasi Google Maps eksternal
+## Fitur APK
 
-Aplikasi MOBOT memakai Android Intent untuk membuka Google Maps dengan tujuan yang dimasukkan. Tidak ada Google Maps API key, Google Cloud project, atau kartu pembayaran yang diperlukan oleh MOBOT untuk cara ini. Ponsel tetap perlu koneksi internet dan izin/lokasi yang dikelola Google Maps.
+1. **Navigasi** — membuka Google Maps eksternal melalui Android Intent.
+2. **Kontrol OLED** — menampilkan panel web asli dari ESP32 di WebView aplikasi.
+3. **Wiring & Kode** — panduan pin OLED/TFT dan source firmware lengkap disertakan dalam APK.
+4. **Logo** — ikon Mochi dan avatar aplikasi menggunakan foto yang diberikan untuk proyek ini.
 
-Google Maps eksternal merupakan navigasi di ponsel. MOBOT tidak bisa membaca instruksi belokan, jarak ke belokan berikutnya, nama jalan, ETA, atau perubahan rute dari sesi Maps melalui intent pembuka. TFT hanya menampilkan status “GOOGLE MAPS / Petunjuk belok di HP / TFT tidak menerima data”. Tombol **SELESAI** menghapus status pada TFT; tombol itu tidak menghentikan aplikasi Google Maps.
+Aplikasi memeriksa apakah alamat robot berada pada subnet Wi-Fi HP sebelum membuat permintaan lokal. Jika HP memakai jaringan seperti `192.168.18.x`, sambungkan ke hotspot `Mochi-XXXX` terlebih dahulu. Alamat robot bawaan `192.168.4.1`; sandi bawaan `mochi1234` kecuali telah diubah.
 
-## Mengunduh APK dari iPhone
+## Batas Google Maps eksternal
 
-1. Buka https://github.com/akuyus/MOBOT/actions
-2. Pilih workflow **Build MOBOT** dan run terbaru.
-3. Tunggu job **Build Android APK** sukses.
-4. Unduh artifact `MOBOT-debug-apk`.
-5. Pasang APK pada perangkat Android. APK tidak dapat dipasang pada iPhone.
+Google Maps eksternal mengelola GPS, rute, suara, perubahan rute, jarak ke manuver, dan instruksi belokan di ponsel. Aplikasi MOBOT tidak bisa membaca feed langkah turn-by-turn dari intent pembuka Maps, sehingga TFT tidak menerima belokan, jarak ke belokan, nama jalan, ETA, atau reroute secara otomatis.
 
-## Catatan
+ESP32 AP lokal tidak memberi internet. Google Maps tetap memerlukan internet dan lokasi pada HP. Dukungan penggunaan data seluler bersamaan Wi-Fi tanpa internet bergantung pada ponsel Android target.
 
-Job firmware mengompilasi sketch di folder `firmware` untuk board ESP32-C3. Build CI bukan pengujian hardware. Uji OLED, TFT, Wi-Fi, kontrol robot, handoff ke Google Maps, dan koneksi internet pada perangkat sebenarnya. Pastikan penggunaan Google Maps dan layar tidak mengganggu konsentrasi saat berkendara.
+## Mengunduh dan memasang
+
+1. Buka halaman Actions repositori: https://github.com/akuyus/MOBOT/actions
+2. Pilih run **Build MOBOT** terbaru.
+3. Pastikan job **Build Android APK** sukses.
+4. Unduh artifact **MOBOT-debug-apk** (ZIP), ekstrak, lalu pasang `app-debug.apk` di perangkat Android.
+5. APK tidak dapat dipasang di iPhone.
+
+## Batas verifikasi
+
+Static checks dan build CI bukan pengujian perangkat fisik. Uji OLED, TFT, Wi-Fi Mochi, pergantian mode, dan Google Maps pada HP Android serta robot sebenarnya. Pakai panduan wiring di aplikasi dan periksa tegangan sebelum menyambungkan modul.

@@ -1,6 +1,8 @@
-# MOBOT v2 — Wiring (sesuai firmware final)
+# MOBOT v2 — Wiring dan koneksi
 
-## OLED SSD1306 128×64 I²C
+Board utama: **ESP32-C3 SuperMini**. Semua sinyal logika memakai 3,3 V.
+
+## OLED SSD1306 128×64 (I²C)
 
 | Pin OLED | ESP32-C3 SuperMini |
 |---|---|
@@ -9,9 +11,7 @@
 | SDA | GPIO0 |
 | SCL | GPIO1 |
 
-## TFT ST7735S 0.96 inci 80×160 SPI
-
-Urutan label modul: `GND VCC SCL SDA RES DC CS BLK`.
+## TFT ST7735S 0.96 inci 80×160 (SPI)
 
 | Pin TFT | ESP32-C3 SuperMini |
 |---|---|
@@ -24,18 +24,22 @@ Urutan label modul: `GND VCC SCL SDA RES DC CS BLK`.
 | CS | GPIO7 |
 | BLK | 3V3* |
 
-Firmware memakai `INITR_MINI160x80` dan `tft.setRotation(1)` untuk orientasi landscape 160×80. SCL/SDA pada modul TFT adalah clock/data SPI, bukan I²C.
+Firmware menggunakan `INITR_MINI160x80` dan `tft.setRotation(1)` untuk orientasi landscape 160×80. Pin berlabel SCL/SDA pada modul TFT merupakan clock/data SPI, bukan I²C.
 
-*Hubungkan BLK ke 3V3 hanya jika sesuai spesifikasi modul. Pastikan modul dan logika TFT menerima 3.3 V. Periksa pinout clone board sebelum menyolder. GPIO4/5/6/7 dipakai TFT sehingga debug JTAG eksternal pada pin tersebut tidak dapat digunakan bersamaan.
+*Hubungkan BLK ke 3V3 hanya jika sesuai spesifikasi modul. Pastikan modul dan logika TFT menerima 3,3 V. Satukan GND semua modul. Periksa pinout clone board dan label modul sebelum menyolder. GPIO4/5/6/7 sudah digunakan TFT.
 
-## Library firmware
+## Koneksi lokal
 
-- ESP32 Arduino core 3.x
-- Adafruit GFX Library
-- Adafruit ST7735 and ST7789 Library
-- Adafruit SSD1306
-- Adafruit BusIO (dependensi Adafruit)
+- ESP32 membuat hotspot `Mochi-XXXX` dengan alamat `192.168.4.1`.
+- Sandi bawaan: `mochi1234`, kecuali diubah di panel kontrol.
+- Sambungkan HP ke hotspot Mochi dan pilih tetap terhubung walau tanpa internet.
+- HP yang tersambung harus memperoleh alamat pada jaringan `192.168.4.x`.
 
-## Endpoint navigasi
+## API yang dipakai aplikasi
 
-Firmware menerima POST URL-encoded ke `/api/nav` dengan field `state`, `maneuver`, `distance`, `road`, dan `instruction`. Aplikasi Android meneruskan petunjuk turn-by-turn dari Google Navigation SDK. ESP32 Access Point lokal tidak memberi internet; ponsel tetap memerlukan koneksi data/GPS.
+- `GET /` — panel pengaturan OLED lengkap.
+- `GET /api/info`, `GET /api/efek`, `GET /api/pengaturan`.
+- `POST /api/pengaturan`, `POST /api/main`, `POST /api/aksi`.
+- `POST /api/wifi`, `POST /api/reset`, `POST /api/nav`.
+
+Build firmware tidak menjamin pengujian pada perangkat keras. Uji semua layar dan koneksi setelah upload.
