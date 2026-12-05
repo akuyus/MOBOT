@@ -54,6 +54,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.color.DynamicColors;
+
 import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
@@ -222,6 +224,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Material You: apply wallpaper-derived colors on Android 12+.
+        DynamicColors.applyToActivityIfAvailable(this);
         sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
         lightMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("light_mode", false);
         activePalette = paletteForMode("expression");
