@@ -57,4 +57,7 @@ jobs:
           arduino-cli lib install "Adafruit ST7735 and ST7789 Library"
           arduino-cli lib install "Adafruit SSD1306"
       - name: Compile sketch
-        run: arduino-cli compile --fqbn esp32:esp32:esp32c3 --warnings all firmware
+        run: |
+          mkdir -p /tmp/MochiRobot_v2
+          cp firmware/MochiRobot_v2.ino /tmp/MochiRobot_v2/MochiRobot_v2.ino
+          arduino-cli compile --fqbn esp32:esp32:esp32c3 --warnings all /tmp/MochiRobot_v2
