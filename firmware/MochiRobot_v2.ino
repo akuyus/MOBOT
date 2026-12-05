@@ -1058,6 +1058,17 @@ int cariEfek(const char *kode) {
   return -1;
 }
 
+int undiReaksi(const char *const kode[], uint8_t jumlah) {
+  int tersedia[8];
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < jumlah && i < 8; i++) {
+    int idx = cariEfek(kode[i]);
+    if (idx >= 0 && EFEK[idx].kat != K_TIDUR) tersedia[n++] = idx;
+  }
+  if (!n) return idxSenang;
+  return tersedia[random(n)];
+}
+
 // ======================= 9. PELARI EFEK + SUTRADARA IDLE =======================
 void jadwalAksi(uint32_t now) {
   if (fase == F_TIDUR)        tAksi = now + rnd(15000, 40000);
@@ -1065,8 +1076,12 @@ void jadwalAksi(uint32_t now) {
   else tAksi = now + (uint32_t)(rnd(6000, 14000) * SKALA_AKSI[(int)klem(cfg.aktivitas, 1, 5) - 1]);
 }
 
-bool efekAdaDiRiwayat(int i) {
-  for (int k = 0; k < jumlahEfekRiwayat; k++) if (efekRiwayat[k] == i) return true;
+bool efekAdaDiRiwayat(int i, int jumlahTerakhir) {
+  for (int k = 0; k < jumlahTerakhir; k++) {
+    int posisi = (int)posisiEfekRiwayat - 1 - k;
+    while (posisi < 0) posisi += 5;
+    if (efekRiwayat[posisi] == i) return true;
+  }
   return false;
 }
 
@@ -1110,13 +1125,13 @@ bool efekBoleh(int i) { return ((cfg.maskIdle >> i) & 1u) != 0; }   // pilihan d
 
 int undiEfek(bool gunakanMask, bool termasukTidur, bool paksaAktif) {
   int f = paksaAktif ? 0 : (fase == F_AKTIF ? 0 : (fase == F_NGANTUK ? 1 : 2));
-  // Dua lintasan: utamakan efek yang belum muncul dalam lima pilihan terakhir.
-  for (int lintasan = 0; lintasan < 2; lintasan++) {
+  // Longgarkan cooldown satu per satu bila fase memiliki kandidat sedikit.
+  for (int cooldown = jumlahEfekRiwayat; cooldown >= 0; cooldown--) {
     int total = 0;
     for (int i = 0; i < JUMLAH_EFEK; i++) {
       if (gunakanMask && !efekBoleh(i)) continue;
       if (!termasukTidur && EFEK[i].kat == K_TIDUR) continue;
-      if (lintasan == 0 && efekAdaDiRiwayat(i)) continue;
+      if (cooldown && efekAdaDiRiwayat(i, cooldown)) continue;
       total += EFEK[i].bobot[f];
     }
     if (total <= 0) continue;
@@ -1124,7 +1139,7 @@ int undiEfek(bool gunakanMask, bool termasukTidur, bool paksaAktif) {
     for (int i = 0; i < JUMLAH_EFEK; i++) {
       if (gunakanMask && !efekBoleh(i)) continue;
       if (!termasukTidur && EFEK[i].kat == K_TIDUR) continue;
-      if (lintasan == 0 && efekAdaDiRiwayat(i)) continue;
+      if (cooldown && efekAdaDiRiwayat(i, cooldown)) continue;
       int bobot = EFEK[i].bobot[f];
       if (undian < bobot) return i;
       undian -= bobot;
@@ -1162,9 +1177,10 @@ void masukFase(Fase f) {
   jadwalAksi(now);
 }
 
-void bangun() {                                       // bangun kaget, seperti referensi
+void bangun() {                                       // bangun dengan reaksi acak, tidak selalu kaget
   masukFase(F_AKTIF);
-  mulaiEfekSegera(idxKaget);
+  const char *reaksi[] = {"kaget", "penasaran", "semangat", "kedipsenyum"};
+  mulaiEfekSegera(undiReaksi(reaksi, 4));
 }
 
 void interaksi() {
@@ -1475,12 +1491,15 @@ void hRawat() {
   interaksi(); // tindakan dari pengguna mengakhiri mood marah dan membangunkan Mochi
   if (a == "makan") {
     kebutuhanLapar = (uint8_t)max(0, (int)kebutuhanLapar - 70);
-    mulaiEfekSegera(idxSenang);
+    const char *reaksi[] = {"senang", "ketawa", "bangga"};
+    mulaiEfekSegera(undiReaksi(reaksi, 3));
   } else if (a == "minum") {
     kebutuhanHaus = (uint8_t)max(0, (int)kebutuhanHaus - 70);
-    mulaiEfekSegera(idxSenang);
+    const char *reaksi[] = {"senang", "semangat", "kedipsenyum"};
+    mulaiEfekSegera(undiReaksi(reaksi, 3));
   } else if (a == "temani") {
-    mulaiEfekSegera(idxSenang);
+    const char *reaksi[] = {"ketawa", "senang", "bintang", "hiper"};
+    mulaiEfekSegera(undiReaksi(reaksi, 4));
   } else {
     masukFase(F_TIDUR);
   }
@@ -1659,13 +1678,19 @@ void cekTombol(uint32_t now) {
       else tAktif = now;
     } else {                                          // dilepas
       if (notif == N_RESET) { notif = N_TIDAK; hashLayar = 0; }                         // batal reset
-      else if (!abaikan && !elus && sejak(now, tTekan) < 300) mulaiEfekSegera(idxKaget);   // ketuk
+      else if (!abaikan && !elus && sejak(now, tTekan) < 300) {
+        const char *reaksi[] = {"kaget", "penasaran", "bingung", "curiga"};
+        mulaiEfekSegera(undiReaksi(reaksi, 4));
+      }   // ketuk
     }
   }
   if (stabil) {
     tAktif = now;
     uint32_t lama = sejak(now, tTekan);
-    if (!abaikan && lama > 600 && lama < 3000 && efekAktif != idxSenang) { mulaiEfekSegera(idxSenang); elus = true; }   // dielus
+    if (!abaikan && lama > 600 && lama < 3000) {
+      const char *reaksi[] = {"senang", "ketawa", "bangga", "kedipsenyum"};
+      mulaiEfekSegera(undiReaksi(reaksi, 4)); elus = true;
+    }   // dielus
     if (lama >= 3000 && !sudahWifi) { sudahWifi = true; elus = true; toggleWifi(now); }
     if (lama >= 10000) resetPabrik();
     else if (lama >= 7000) { notif = N_RESET; notifDetik = (int)((10000 - lama + 999) / 1000); }
