@@ -1,0 +1,60 @@
+name: Build MOBOT
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Configure Navigation SDK key
+        working-directory: android
+        env:
+          MOCHI_MAPS_API_KEY: ${{ secrets.MOCHI_MAPS_API_KEY }}
+        run: |
+          if [ -n "$MOCHI_MAPS_API_KEY" ]; then
+            printf '\nMOCHI_MAPS_API_KEY=%s\n' "$MOCHI_MAPS_API_KEY" >> gradle.properties
+          else
+            printf '\nMOCHI_MAPS_API_KEY=BUILD_WITHOUT_LIVE_NAV_KEY\n' >> gradle.properties
+          fi
+      - name: Build APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MOBOT-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  firmware:
+    name: Compile ESP32-C3 firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib update-index
+          arduino-cli lib install "Adafruit GFX Library"
+          arduino-cli lib install "Adafruit ST7735 and ST7789 Library"
+          arduino-cli lib install "Adafruit SSD1306"
+      - name: Compile sketch
+        run: arduino-cli compile --fqbn esp32:esp32:esp32c3 --warnings all firmware
