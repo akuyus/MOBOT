@@ -77,7 +77,7 @@ check("TFT driver included", "#include <Adafruit_ST7735.h>" in fw)
 check("ST7735 mini 160x80 initialization", "tft.initR(INITR_MINI160x80)" in fw)
 check("landscape rotation", "tft.setRotation(1)" in fw)
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
-check("TFT navigation HTTP handler defined once", len(re.findall(r"void\\s+hNavigasi\\s*\\(", fw)) == 1)
+check("TFT navigation HTTP handler defined once", len(re.findall(r"void\s+hNavigasi\s*\(", fw)) == 1)
 check("TFT navigation HTTP route registered once", fw.count('server.on("/api/nav", HTTP_POST, hNavigasi);') == 1)
 check("TFT navigation external handoff state", 'tftTextCenter("GOOGLE MAPS"' in fw and 'state == "stopped" || state == "external"' in fw)
 
