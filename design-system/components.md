@@ -107,3 +107,14 @@ This file is the component-level contract for the native app and the interactive
 - Disabled / unavailable.
 
 See `tokens.json` for exact semantic roles and `motion-sfx.md` for transition behavior.
+
+
+## Mode theme application
+
+Each mode uses a dedicated palette and surface motif, defined in [mode-themes.md](mode-themes.md) and `tokens.json`. The native tab bar has four destinations arranged as two rows on compact phones so labels remain readable:
+- Ekspresi — Mochi Garden (pink-led)
+- Google Maps — Midnight Transit (cyan-led)
+- Maps GPX — Fern Trail (leaf-green-led)
+- Riwayat — Warm Archive (amber-led)
+
+Mode theme is applied to the page canvas, app cards, primary/neutral buttons, section heading, text fields, tabs, route preview and status accents. Error and warning states continue to use semantic status roles.

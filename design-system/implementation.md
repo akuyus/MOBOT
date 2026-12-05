@@ -7,9 +7,16 @@
 - Theme: `android/app/src/main/res/values/styles.xml`; current parent is `android:style/Theme.Material.Light.NoActionBar`.
 - This commit adds a design specification and preview. It does **not** claim that all Android screens have been migrated to Material 3.
 
+## Current implementation update (mode themes)
+
+The first native theme slice is now applied: Home, Maps, GPX and History each have a distinct dark-first palette; the native app has a dedicated fourth History destination; app cards, action buttons, tabs, text fields and GPX trace use the active palette; Maps and GPX no longer duplicate the history list inside their own screens. A distinct History earcon is also added. This is a first slice, not a complete Material 3 migration.
+
 ## Recommended implementation sequence
 
-### Phase 1 — Tokens and theme foundation
+### Phase 1 — Tokens and theme foundation (partially applied)
+- Four dark-first mode palettes and the fourth History destination are implemented in Java Views.
+- Resource-level semantic tokens and shared native spacing resources are added.
+- Next: add a user-selectable global Light/Dark setting while retaining each mode's identity.
 - Add `colors.xml` values derived from `tokens.json`.
 - Add `dimens.xml` for spacing, shapes, touch targets and app bar dimensions.
 - Add semantic style names; do not repeat hex values in Java view-builder methods.

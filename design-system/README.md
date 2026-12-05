@@ -260,6 +260,8 @@ Follow window size, not device labels:
 
 ## 8. Mode signatures
 
+The implementation now uses four independent dark-first themes: **Mochi Garden** for Home/Ekspresi, **Midnight Transit** for Maps, **Fern Trail** for GPX, and **Warm Archive** for Histori. See [mode-themes.md](mode-themes.md) for exact light/dark-ready values and motif rules.
+
 | Mode | Accent | Material role | Visual motif |
 |---|---|---|---|
 | Home / Ekspresi | Pink + Mochi cyan | tertiary / custom brand accent | cheeks, eye glow, soft companion card |
@@ -331,6 +333,8 @@ Mixing:
 - Destructive actions require confirmation and a clear consequence.
 
 ## 12. Android implementation plan
+
+The first native theme slice is now present: per-mode palette changes apply to screen canvas, cards, buttons, tabs, text fields, GPX trace and status accents. History is now a dedicated fourth destination instead of appearing only beneath Maps/GPX. Global Light/Dark selection and full component migration remain future phases.
 
 Current repository facts:
 - Android app uses Java Views in `MainActivity.java`.

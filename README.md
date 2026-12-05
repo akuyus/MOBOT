@@ -84,3 +84,8 @@ Saat pertama dibuka, aplikasi meminta nama pet. Pengaturan dan riwayat tetap lok
 Intro animasi dipersingkat menjadi kurang dari 3 detik dan avatar menggunakan ilustrasi native agar tidak mengunduh gambar eksternal. Workflow **Build MOBOT** berjalan melalui GitHub Actions pada push ke `main`. Unduh artifact `MOBOT-debug-apk` dari run terbaru yang sukses. APK dipasang pada Android, bukan iPhone.
 
 Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, timer, dan Google Maps pada perangkat sebenarnya.
+
+
+## Mode themes
+
+Each mode now has its own visual identity: **Mochi Garden** (Ekspresi, pink), **Midnight Transit** (Maps, cyan), **Fern Trail** (GPX, leaf green), and **Warm Archive** (Riwayat, amber). The native app presents Riwayat as a dedicated fourth destination. See [design-system/mode-themes.md](design-system/mode-themes.md) and [design-system/tokens.json](design-system/tokens.json).
