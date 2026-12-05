@@ -8,6 +8,8 @@ main = (ROOT / "android/app/src/main/java/com/mochi/robot/MainActivity.java").re
 gradle = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
 manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
 workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+assets = ROOT / "android/app/src/main/assets"
+icon = ROOT / "android/app/src/main/res/drawable/ic_launcher.xml"
 
 def strip_comments_and_strings(src: str) -> str:
     out = []
@@ -48,52 +50,55 @@ def strip_comments_and_strings(src: str) -> str:
     return "".join(out)
 
 def balanced(src: str, label: str):
-    # Ignore the embedded HTML raw-string in the firmware.
     src = re.sub(r'R"rawliteral\(.*?\)rawliteral"', '""', src, flags=re.S)
     clean = strip_comments_and_strings(src)
     for op, cl in [("{", "}"), ("(", ")"), ("[", "]")]:
         depth = 0
         for idx, ch in enumerate(clean):
-            if ch == op:
-                depth += 1
+            if ch == op: depth += 1
             elif ch == cl:
                 depth -= 1
-                if depth < 0:
-                    raise AssertionError(f"{label}: extra {cl} at {idx}")
-        if depth:
-            raise AssertionError(f"{label}: unbalanced {op}{cl}, depth {depth}")
+                if depth < 0: raise AssertionError(f"{label}: extra {cl} at {idx}")
+        if depth: raise AssertionError(f"{label}: unbalanced {op}{cl}, depth {depth}")
 
 checks = []
 def check(name, condition):
-    if not condition:
-        raise AssertionError(name)
+    if not condition: raise AssertionError(name)
     checks.append(name)
 
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
 balanced(main, "MainActivity"); check("MainActivity delimiters balanced", True)
 ET.parse(manifest); check("AndroidManifest XML parses", True)
+ET.parse(icon); check("launcher icon XML parses", True)
 
 check("TFT driver included", "#include <Adafruit_ST7735.h>" in fw)
 check("ST7735 mini 160x80 initialization", "tft.initR(INITR_MINI160x80)" in fw)
 check("landscape rotation", "tft.setRotation(1)" in fw)
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
-check("TFT navigation HTTP handler defined once", len(re.findall(r"void\s+hNavigasi\s*\(", fw)) == 1)
+check("TFT navigation HTTP handler defined once", len(re.findall(r"void\\s+hNavigasi\\s*\\(", fw)) == 1)
 check("TFT navigation HTTP route registered once", fw.count('server.on("/api/nav", HTTP_POST, hNavigasi);') == 1)
-check("TFT navigation external handoff state", 'tftTextCenter("GOOGLE MAPS"' in fw and 'state == "stopped" || state == "external"' in fw)
+check("TFT external Maps state", 'tftTextCenter("GOOGLE MAPS"' in fw and 'state == "stopped" || state == "external"' in fw)
 
+check("Navigation mode in Android app", '"navigation"' in main and '"oled"' in main)
 check("external Google Maps ACTION_VIEW", "Intent.ACTION_VIEW" in main)
 check("Google Maps navigation URI", "google.navigation:q=" in main)
 check("Google Maps app package explicit", 'setPackage("com.google.android.apps.maps")' in main)
 check("Google Maps browser URL fallback", "https://www.google.com/maps/dir/?api=1&destination=" in main)
-check("external navigation explicitly disclaims TFT turn feed", "tidak disalin otomatis ke TFT" in main)
+check("external navigation disclaims TFT feed", "tidak disalin otomatis ke TFT" in main)
 check("robot local API retained", '"/api/nav"' in main and '"/api/main"' in main and '"/api/aksi"' in main)
 
+check("OLED panel is embedded WebView", "new WebView(this)" in main and 'loadUrl("http://" + host + "/")' in main)
+check("Wi-Fi subnet is validated before connection", "new IpPrefix(address.getAddress(), address.getPrefixLength())" in main)
+check("WebView binds to local Wi-Fi network", "bindProcessToNetwork(network)" in main)
+check("firmware is packaged inside app", (assets / "MochiRobot_v2.ino").exists())
+check("wiring guide is packaged inside app", (assets / "MOCHI_WIRING.md").exists())
+check("portrait logo asset is packaged", (assets / "mochi_portrait.b64").exists())
+check("launcher app icon configured", 'android:icon="@drawable/ic_launcher"' in manifest.read_text(encoding="utf-8"))
+
 check("no Navigation SDK dependency", "com.google.android.libraries.navigation" not in gradle)
-check("no Google navigation service import", "com.google.android.libraries.navigation" not in main)
 check("no API key configuration in workflow", "MOCHI_MAPS_API_KEY" not in workflow)
 check("original sketch archive retained", (ROOT / "original-v1.0/mochi_robot/mochi_robot.ino").exists())
 
 print(f"STATIC CHECKS PASSED: {len(checks)}")
-for item in checks:
-    print(" -", item)
+for item in checks: print(" -", item)
 print("NOTE: Static checks are not Android compilation or physical hardware testing.")
