@@ -616,6 +616,15 @@ public class MainActivity extends Activity {
         Object tag = view.getTag();
         if ("mochi-card".equals(tag)) {
             view.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 19));
+        } else if ("mochi-tab-selected".equals(tag) && view instanceof Button) {
+            Button target = (Button) view;
+            target.setTextColor(activePalette.accentOn);
+            target.setBackground(roundRect(activePalette.accent, activePalette.accent, 14));
+        } else if ("mochi-tab-idle".equals(tag) && view instanceof Button) {
+            Button target = (Button) view;
+            target.setTextColor(activePalette.muted);
+            target.setBackground(roundRect(activePalette.neutralButton,
+                    activePalette.neutralButtonStroke, 14));
         } else if ("mochi-primary-button".equals(tag) && view instanceof Button) {
             Button target = (Button) view;
             target.setTextColor(activePalette.accentOn);
@@ -2048,6 +2057,7 @@ public class MainActivity extends Activity {
         target.setTextColor(selected ? activePalette.accentOn : activePalette.muted);
         target.setTextSize(12);
         target.setMinHeight(dp(44));
+        target.setTag(selected ? "mochi-tab-selected" : "mochi-tab-idle");
     }
 
     private final class ThemeToggleView extends View {
