@@ -35,6 +35,9 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
@@ -91,6 +94,7 @@ public class MainActivity extends Activity {
     private static final int SFX_THEME_NATURE = 9;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService audio = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private TextView petGreeting;
     private boolean sfxEnabled = true;
     private FrameLayout rootLayout;
@@ -832,7 +836,7 @@ public class MainActivity extends Activity {
     }
 
     private void startRestTimer(int minutes) {
-        if (restTimerTick != null) sfxHandler.removeCallbacks(restTimerTick);
+        if (restTimerTick != null) mainHandler.removeCallbacks(restTimerTick);
         restTimerEnd = SystemClock.elapsedRealtime() + minutes * 60_000L;
         recordCompanionActivity("Timer istirahat " + minutes + " menit dimulai");
         restTimerTick = new Runnable() {
@@ -850,14 +854,14 @@ public class MainActivity extends Activity {
                 long mm = seconds / 60L, ss = seconds % 60L;
                 restTimerSummary.setText(String.format(Locale.getDefault(),
                         "Istirahat tersisa %02d:%02d", mm, ss));
-                sfxHandler.postDelayed(this, 1000L);
+                mainHandler.postDelayed(this, 1000L);
             }
         };
-        sfxHandler.post(restTimerTick);
+        mainHandler.post(restTimerTick);
     }
 
     private void stopRestTimer() {
-        if (restTimerTick != null) sfxHandler.removeCallbacks(restTimerTick);
+        if (restTimerTick != null) mainHandler.removeCallbacks(restTimerTick);
         restTimerEnd = 0L;
         if (restTimerSummary != null) restTimerSummary.setText("Timer tidak aktif.");
         recordCompanionActivity("Timer istirahat dihentikan");
@@ -2127,6 +2131,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         bindProcessToNetwork(null);
+        mainHandler.removeCallbacksAndMessages(null);
         audio.shutdownNow();
         if (oledWebView != null) {
             oledWebView.stopLoading();
