@@ -1,4 +1,4 @@
-# Mochi Buddy — Robot Companion (MOBOT) v2.9.0
+# Mochi Buddy — Robot Companion (MOBOT) v3.0.0
 
 **Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
@@ -27,6 +27,13 @@ Versi aplikasi: **3.0.0**
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
+
+
+## Design system
+
+MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic foundations with brand-protected Mochi cyan, pink and sprout-green accents. The specification and component contract are in [design-system/README.md](design-system/README.md), the semantic color/shape/type/motion tokens are in [design-system/tokens.json](design-system/tokens.json), and mode transition/SFX rules are in [design-system/motion-sfx.md](design-system/motion-sfx.md).
+
+The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
 ## Wiring OLED
 
