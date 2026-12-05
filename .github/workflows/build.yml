@@ -33,6 +33,15 @@ jobs:
         env:
           GRADLE_OPTS: -Xmx5g -Dfile.encoding=UTF-8
         run: gradle --no-daemon --max-workers=2 :app:assembleDebug
+      - name: Run Android 11 (API 30) emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: MOBOT-debug-apk
