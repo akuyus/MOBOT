@@ -92,6 +92,10 @@ struct Pengaturan {
   char     homePass[65]   = "";
 };
 Pengaturan cfg;
+char cloudDeviceId[68] = "";
+char cloudToken[65] = "";
+uint8_t modeDaya = 1; // 0 responsif, 1 seimbang, 2 hemat (belum deep-sleep)
+
 
 // ======================= 2. PIN, OLED, DATA DASAR =======================
 const int PIN_SDA    = 0;   // OLED SDA
@@ -1365,10 +1369,7 @@ WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
 const char VERSI[] = "2.3-touch-cloud";
 const char CLOUD_BASE[] = "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
-char cloudDeviceId[68] = "";
-char cloudToken[65] = "";
 uint32_t tCloudPoll = 0, tCloudStatus = 0;
-uint8_t modeDaya = 1; // 0 responsif, 1 seimbang, 2 hemat (belum deep-sleep)
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1843,8 +1844,9 @@ void wifiMati() {
   server.stop();
   MDNS.end();
   WiFi.softAPdisconnect(true);
-  if (cfg.homeSsid[0] && WiFi.status() == WL_CONNECTED) {
+  if (cfg.homeSsid[0]) {
     WiFi.mode(WIFI_STA); // uplink router tetap hidup untuk relay Cloud
+    if (WiFi.status() != WL_CONNECTED) WiFi.begin(cfg.homeSsid, cfg.homePass);
   } else {
     WiFi.mode(WIFI_OFF);
   }
@@ -2041,7 +2043,12 @@ void setup() {
   jadwalAksi(now);
   tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
 
-  if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
+  if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka
+  else if (cfg.homeSsid[0]) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(cfg.homeSsid, cfg.homePass);
+  }
   Serial.println("Mochi v2.2 OLED + GPX siap. Diam 3 menit = marah; BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset.");
 }
 
