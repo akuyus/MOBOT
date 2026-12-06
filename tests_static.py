@@ -160,6 +160,8 @@ check("embedded ESP32 dashboard uses Material You color and shape tokens", "--md
 check("dashboard retains all firmware control bindings after visual refresh", all(x in fw for x in ('data-k="pet"','id="beriMakan"','id="beriMinum"','id="temani"','id="istirahatkan"','id="grid"','id="preset"','id="simpanwifi"','id="reset"')))
 
 check("wallpaper dynamic color is gated to Android 12 and newer", "Build.VERSION.SDK_INT < Build.VERSION_CODES.S" in main and "paletteForModeFallback(mode)" in main)
+check("System theme follows Android appearance and keeps Light/Dark overrides", 'getString("theme_mode", null)' in main and 'themeMode = "system"' in main and "resolveLightMode(themeMode)" in main and 'setSingleChoiceItems(labels, selected' in main)
+check("Google Maps navigation remains external and independent from GPS trip recording", 'mapsIntent.setPackage("com.google.android.apps.maps")' in main and "startTripRecording(\"Google Maps • \" + destination)" in main and "TripRecorderService.ACTION_START" in main)
 check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)
 check("Android 11 emulator test is part of CI", "api-level: 30" in workflow and ":app:connectedDebugAndroidTest" in workflow and (ROOT / "android/app/src/androidTest/java/com/mochi/robot/Android11MaterialCompatibilityTest.java").exists())
 check("no Navigation SDK dependency", "com.google.android.libraries.navigation" not in gradle)
