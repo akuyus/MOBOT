@@ -1,68 +1,52 @@
-# MOBOT Material 3 Implementation Plan
+# MOBOT Material You Implementation
 
-## Current baseline (verified from repository)
-- App package: `com.mochi.robot`.
+## Native Android baseline
+- Package: `com.mochi.robot`.
 - Main UI: Java Views in `android/app/src/main/java/com/mochi/robot/MainActivity.java`.
-- Material Components dependency: `com.google.android.material:material:1.13.0`.
-- Active manifest theme: `Theme.Material3.DynamicColors.DayNight.NoActionBar`.
-- Minimum supported Android version: API 24; Android 11 (API 30) is within the supported range.
-- The legacy `AppTheme` in `values/styles.xml` remains in the repository but is not selected by the current manifest.
+- Material Components: `com.google.android.material:material:1.13.0`.
+- Theme: `Theme.Material3.DynamicColors.DayNight.NoActionBar`.
+- Minimum SDK: API 24; Android 11 / API 30 remains supported.
 
-## Current implementation update (Material 3 foundation)
-- The activity applies Material dynamic colors when the platform supports them.
-- Shared app actions now use `MaterialButton` with Material shape, tint, outline and ripple behavior.
-- Main surfaces, outlines, text, inputs and tonal containers map through semantic Material 3 color roles.
-- Android 12+ can use wallpaper-derived semantic colors when the in-app Light/Dark setting matches the system appearance.
-- Android 11 and earlier deliberately use the four curated MOBOT mode palettes; no Android 12-only API is called on those versions.
-- The four mode identities remain Mochi Garden, Midnight Transit, Fern Trail and Warm Archive.
-- This is a staged migration. Custom cards, inputs, dialogs, navigation surfaces and canvas-drawn illustrations still need broader component migration.
+## Shared visual system
+The native activity now uses one shared Material 3 component vocabulary across the four primary destinations:
+- Top app bar and persistent Material 3 bottom navigation.
+- Large mode headers with semantic eyebrow, title, supporting copy and tonal icon surface.
+- Shared MaterialShapeDrawable cards, semantic typography, filled TextInputLayout fields and MaterialButton actions.
+- Accessible Material ChipGroup expression controls with a minimum 48 dp touch target.
+- MaterialAlertDialogBuilder and BottomSheetDialog for confirmation and profile/name flows.
+- Shared 48–56 dp controls, tonal containers, outlines, ripple and rounded shape tokens.
 
-## Android 11 compatibility verification
-- GitHub Actions runs an emulator smoke test on API 30 after assembling the debug APK.
-- The test verifies the Android 11 fallback path, launches the activity, checks Material buttons, switches between both in-app color schemes, and opens the Expression, Maps, GPX and History destinations.
-- This automated emulator check validates app startup and UI mode construction. It does not replace physical testing of GPS permissions, Google Maps handoff, the ESP32 hotspot, OLED updates or real GPX files.
+## Brand-protected mode palettes
+The native fallback palettes are sourced from `tokens.json` and `mode-themes.md`:
+- Home / Ekspresi — Mochi Garden: pink-led interaction surfaces, cyan identity.
+- Maps — Midnight Transit: cyan route and navigation accent.
+- GPX — Fern Trail: leaf-green progress and GPS route accent.
+- History — Warm Archive: amber memory accent.
 
-## Recommended implementation sequence
+Android 12+ may apply wallpaper dynamic color to neutral surface roles when the in-app theme matches system appearance. Mochi identity colors, route/GPS state colors, warning and error semantics remain protected. Android 11 and earlier use curated static light/dark palettes.
 
-### Phase 1 — Tokens and theme foundation (integrated)
-- Material 3 theme and dependency are applied.
-- Curated Light/Dark palettes remain available across all four MOBOT modes.
-- Shared Material 3 semantic color roles are used where Android dynamic color is available.
-- On Android 11, the app uses deterministic brand palettes and keeps the in-app theme toggle independent of wallpaper color support.
-- Further cleanup: move remaining one-off Java colors and dimensions into named resources.
+## Screen coverage
+- Home: companion hero, connection state, connection input, feature overview, rename/about.
+- Ekspresi: OLED quick actions, 40 active expression catalog, favorites, companion care and rest controls, robot dashboard.
+- Maps: destination input, Google Maps handoff, trip recording status and explanation.
+- GPX: local GPX import, route preview, start/stop tracking and guidance.
+- History: local trip archive, active recording state, 30-day retention and confirmed deletion.
+- Global shell: theme toggle, sound preference, app status, bottom navigation, onboarding/name sheet and dialogs.
 
-### Phase 2 — Reusable components (in progress)
-- Shared buttons use `MaterialButton`, pill shapes, tonal fills, outlines and ripple feedback.
-- Standardize remaining cards, text fields, chips, status indicators, app bars, dialogs and sheets.
-- Replace hard-coded colors and arbitrary corner radii in small, testable groups.
-- Keep all interactive targets at least 48 dp.
+The UI migration must preserve robot API routes, firmware protocol, GPS permissions, GPX parsing, local trip storage and the foreground recorder. A mode switch must not restart or duplicate recording.
 
-### Phase 3 — Screen migration
-1. Home / Ekspresi.
-2. History (read-only layout first).
-3. GPX states and controls.
-4. Maps surface and floating sheet.
-5. Settings and theme preferences.
+## Verification
+GitHub Actions runs static repository checks, Android debug compilation and an Android 11 / API 30 emulator smoke test. Emulator validation covers startup, Material controls, theme switching and construction of Home, Maps, GPX and History screens. It does not replace physical testing of ESP32 Wi-Fi, OLED, GPS, Google Maps handoff or real GPX files.
 
-### Phase 4 — Motion, sound and haptics
-- Add a motion helper with named duration/easing tokens.
-- Add master sound and reduced-motion preferences.
-- Keep earcons separate from GPS polling and route updates.
-- Test sound ducking/priority with navigation speech.
-
-### Phase 5 — Adaptive and accessibility QA
-- Compact, medium and expanded window layouts.
-- Large font scale, TalkBack, screen reader order and focus.
-- High-contrast and dark mode checks.
-- GPS permission, offline, empty, error and recording states.
-- Physical test of ESP32 connection, Maps handoff, GPX track and trip history on the target phone.
+## Remaining QA
+- Compact, medium and expanded widths, landscape and large font scaling.
+- TalkBack focus order and content descriptions.
+- Reduced motion and haptic preference behavior.
+- Real-device tests for robot connection, GPS permissions, GPX tracking and trip-history retention.
+- Confirm all data-driven screens expose loading, empty, ready, active, paused, completed, denied, offline and error states.
 
 ## Architecture guardrails
-- Do not migrate the full Java activity to Compose in one step.
-- Do not replace external Google Maps behavior with an invented in-app route feed.
-- Trip history remains local and 30-day-retained unless data policy changes.
-- A mode change must not restart or duplicate the foreground trip recorder.
-- Keep OLED rendering/firmware protocol independent from app UI theme.
-
-## Definition of done
-The design system is implemented only when the native Android screens use shared tokens/components, Android 11 and newer platform fallbacks behave correctly, responsive and accessibility checks pass, and GPS/GPX/history behavior is regression-tested on real devices.
+- Do not migrate the full Java activity to Compose in one pass.
+- Do not invent an in-app Google Maps route feed.
+- Keep trip history local with the established 30-day retention.
+- Keep OLED rendering and firmware protocol independent from UI theme.
