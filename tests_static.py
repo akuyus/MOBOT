@@ -166,6 +166,8 @@ check("no Navigation SDK dependency", "com.google.android.libraries.navigation" 
 check("no API key configuration in workflow", "MOCHI_MAPS_API_KEY" not in workflow)
 check("original sketch archive retained", (ROOT / "original-v1.0/mochi_robot/mochi_robot.ino").exists())
 
+check("Android external media session notification listener is declared", "MochiMediaNotificationListener" in main and "android.service.notification.NotificationListenerService" in manifest.read_text(encoding="utf-8"))
+check("Music Companion uses MediaSession NEXT and PAUSE controls", "MediaSessionManager" in main and "skipToNext()" in main and "getTransportControls().pause()" in main and "Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" in main)
 print(f"STATIC CHECKS PASSED: {len(checks)}")
 for item in checks: print(" -", item)
 print("NOTE: Static checks are not Android compilation or physical hardware testing.")
