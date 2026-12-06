@@ -145,7 +145,7 @@ check("launcher icon uses the supplied Mochi photograph", "@drawable/ic_launcher
 check("live robot dashboard parses firmware and Wi-Fi status", "describeRobotDashboard(JSONObject json)" in main and 'json.optString("ssid"' in main and 'json.optInt("klien"' in main)
 check("local favorite expressions are persisted", '"favorite_expressions"' in main and "toggleFavoriteExpression" in main and 'TextUtils.join(",", values)' in main)
 check("recent expressions are persisted and replayable", '"recent_expressions"' in main and "recordRecentExpression" in main and "playSavedExpression" in main)
-check("local activity journal is capped and clearable", '"companion_journal"' in main and "while (entries.size() > 12)" in main and "HAPUS JURNAL" in main)
+check("local activity journal is capped and clearable", '"companion_journal"' in main and "while (entries.size() > 12)" in main and "Hapus jurnal" in main)
 check("local rest timer supports 5 10 and 15 minutes", "int[] options = {5, 10, 15}" in main and "startRestTimer(int minutes)" in main and "stopRestTimer()" in main)
 check("app version updated to 3.2.0", "versionCode 14" in gradle and "versionName '3.2.0'" in gradle)
 check("README documents Mochi Buddy profile and local extras", "Mochi Buddy" in (ROOT / "README.md").read_text(encoding="utf-8") and "Jurnal Mochi" in (ROOT / "README.md").read_text(encoding="utf-8"))
