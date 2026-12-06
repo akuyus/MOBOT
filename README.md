@@ -24,7 +24,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **3.0.0**  
+Versi aplikasi: **3.3.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
