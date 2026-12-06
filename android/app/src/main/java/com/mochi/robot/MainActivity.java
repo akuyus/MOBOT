@@ -1061,7 +1061,7 @@ public class MainActivity extends Activity {
                 12, activePalette.muted, false);
         intro.setMaxWidth(dp(190));
         heroCopy.addView(intro);
-        TextView rename = text("Ganti nama  ›", 12, activePalette.accent, true);
+        TextView rename = text("Ganti nama Mochi  ›", 12, activePalette.accent, true);
         rename.setPadding(0, dp(10), 0, 0);
         rename.setOnClickListener(v -> promptPetNameIfNeeded(true));
         heroCopy.addView(rename);
