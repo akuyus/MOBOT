@@ -28,3 +28,7 @@ MAX98357A + speaker digunakan untuk alarm, suara notifikasi, dan file ringtone l
 ## Kebutuhan file ringtone
 
 Format awal yang disarankan untuk diuji: WAV PCM mono 16-bit 16 kHz. Upload ke Cloud, lalu device mengunduh file ke MicroSD ketika Wi-Fi aktif. Wajib sediakan fallback melodi sintetis bila file gagal dibaca.
+
+
+## Flash partition requirement
+The combined sketch plus secure TLS trust bundle exceeds the Arduino ESP32-C3 default 1.25 MiB app partition. The CI/build profile therefore uses **Huge APP (3 MB No OTA / 1 MB SPIFFS)**. This requires a genuine **4 MB flash** ESP32-C3 board and disables OTA firmware updates; firmware updates must be flashed over USB. Confirm the board's flash size before changing the partition layout. Do not select this profile on 2 MB flash variants.
