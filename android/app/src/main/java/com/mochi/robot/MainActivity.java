@@ -104,7 +104,8 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
-    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4;
+    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4, NAV_ASSEMBLY = 5;
+    private static final int REQ_EXPORT_FIRMWARE = 5111;
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
@@ -601,6 +602,8 @@ public class MainActivity extends Activity {
                 .setIcon(android.R.drawable.ic_menu_mapmode);
         menu.add(Menu.NONE, NAV_HISTORY, 3, "Riwayat")
                 .setIcon(android.R.drawable.ic_menu_recent_history);
+        menu.add(Menu.NONE, NAV_ASSEMBLY, 4, "Rakit")
+                .setIcon(android.R.drawable.ic_menu_manage);
         applyNavigationTheme();
         bottomNavigation.setOnItemSelectedListener(item -> {
             if (internalNavSelection) return true;
@@ -608,6 +611,7 @@ public class MainActivity extends Activity {
             else if (item.getItemId() == NAV_MAPS) showMode("navigation");
             else if (item.getItemId() == NAV_GPX) showMode("gpx");
             else if (item.getItemId() == NAV_HISTORY) showMode("history");
+            else if (item.getItemId() == NAV_ASSEMBLY) showMode("assembly");
             return true;
         });
         bottomNavigation.setSelectedItemId(NAV_HOME);
@@ -809,7 +813,8 @@ public class MainActivity extends Activity {
 
         int destinationId = "navigation".equals(mode) ? NAV_MAPS
                 : "gpx".equals(mode) ? NAV_GPX
-                : "history".equals(mode) ? NAV_HISTORY : NAV_HOME;
+                : "history".equals(mode) ? NAV_HISTORY
+                : "assembly".equals(mode) ? NAV_ASSEMBLY : NAV_HOME;
         if (bottomNavigation != null && bottomNavigation.getSelectedItemId() != destinationId) {
             internalNavSelection = true;
             bottomNavigation.setSelectedItemId(destinationId);
@@ -822,6 +827,7 @@ public class MainActivity extends Activity {
             addModeHeader(mode);
             if ("navigation".equals(mode)) showNavigationMode();
             else if ("gpx".equals(mode)) showGpxMode();
+            else if ("assembly".equals(mode)) showAssemblyMode();
             else showHistoryMode();
         }
 
@@ -831,6 +837,7 @@ public class MainActivity extends Activity {
             if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
             else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
             else if ("history".equals(mode)) playSfx(SFX_THEME_HISTORY);
+            else if ("assembly".equals(mode)) playSfx(SFX_SUCCESS);
             else playSfx(SFX_THEME_EXPRESSION);
         }
     }
@@ -1930,6 +1937,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_FIRMWARE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                String source = getFirmware();
+                if (source == null || source.trim().isEmpty()) throw new IOException("Firmware kosong.");
+                try (java.io.OutputStream output = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    if (output == null) throw new IOException("Lokasi penyimpanan tidak dapat dibuka.");
+                    output.write(source.getBytes(StandardCharsets.UTF_8));
+                }
+                toast("MochiRobot_v2.ino berhasil disimpan.");
+            } catch (Exception e) {
+                toast("Gagal menyimpan firmware: " + e.getMessage());
+            }
+            return;
+        }
         if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
             Uri uri = data.getData();
@@ -2220,6 +2241,133 @@ public class MainActivity extends Activity {
     protected void onPause() {
         stopGpxLocationUpdates();
         super.onPause();
+    }
+
+    private void showAssemblyMode() {
+        addModeHeader("assembly");
+        LinearLayout intro = card();
+        intro.addView(sectionTitle("Rakit Mochi · ESP32-C3"));
+        intro.addView(text("Panduan offline untuk merakit satu ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Ikuti urutan pemeriksaan sebelum menyambungkan daya.",
+                13, activePalette.muted, false));
+        intro.addView(text("Paket firmware: MochiRobot_v2.ino · Wi-Fi 2,4 GHz · OLED I²C",
+                11, activePalette.accent, true));
+        modeContainer.addView(intro);
+
+        LinearLayout parts = card();
+        parts.addView(sectionTitle("Komponen yang digunakan"));
+        addWire(parts, "Board utama", "ESP32-C3 SuperMini");
+        addWire(parts, "Layar", "OLED SSD1306 128 × 64 I²C");
+        addWire(parts, "Kabel", "4 jumper sesuai panjang");
+        addWire(parts, "Daya saat flashing", "USB data yang baik");
+        parts.addView(text("Jangan menambahkan modul 12 V atau speaker/amplifier ke wiring ini. Pin ekspansi lain belum ditetapkan pada firmware ini.",
+                12, activePalette.muted, false));
+        modeContainer.addView(parts);
+
+        LinearLayout wiring = card();
+        wiring.addView(sectionTitle("Diagram wiring OLED"));
+        addWire(wiring, "OLED VCC", "ESP32-C3 3V3");
+        addWire(wiring, "OLED GND", "ESP32-C3 GND");
+        addWire(wiring, "OLED SDA", "ESP32-C3 GPIO 0");
+        addWire(wiring, "OLED SCL", "ESP32-C3 GPIO 1");
+        wiring.addView(text("Alamat I²C yang dicoba firmware: 0x3C dan 0x3D. Pastikan label pada board dan modul sesuai sebelum menyolder.",
+                12, activePalette.muted, false));
+        modeContainer.addView(wiring);
+
+        LinearLayout safety = card();
+        safety.addView(sectionTitle("Pemeriksaan perakitan"));
+        String[] checks = {
+                "USB dilepas sebelum memasang atau melepas kabel",
+                "VCC OLED menuju 3V3, bukan 5V",
+                "GND OLED dan ESP32 tersambung bersama",
+                "SDA menuju GPIO0 dan SCL menuju GPIO1",
+                "Tidak ada kabel terkelupas atau hubungan pendek",
+                "Kabel USB data tersambung saat proses flashing"
+        };
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (int i = 0; i < checks.length; i++) {
+            final int index = i;
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setText(checks[i]);
+            check.setTextColor(activePalette.text);
+            check.setTextSize(13);
+            check.setMinHeight(dp(44));
+            check.setButtonTintList(android.content.res.ColorStateList.valueOf(activePalette.accent));
+            check.setChecked(prefs.getBoolean("assembly_check_" + i, false));
+            check.setOnCheckedChangeListener((button, checked) ->
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean("assembly_check_" + index, checked).apply());
+            safety.addView(check);
+        }
+        modeContainer.addView(safety);
+
+        LinearLayout flash = card();
+        flash.addView(sectionTitle("Flash firmware dengan Arduino IDE"));
+        flash.addView(text("1. Instal Arduino IDE dan board package esp32:esp32.\n2. Instal Adafruit GFX Library dan Adafruit SSD1306.\n3. Unduh MochiRobot_v2.ino dari tombol di bawah.\n4. Buka file, pilih board ESP32C3 Dev Module dan port USB yang benar.\n5. Compile/Upload, lalu buka Serial Monitor bila perlu.",
+                13, activePalette.muted, false));
+        flash.addView(text("Gunakan firmware dari menu ini agar cocok dengan kode aplikasi dan API yang sedang dipakai. Jangan mengunggah sketch lama dari arsip v1.",
+                12, activePalette.accent, true));
+        MaterialButton export = button("Unduh firmware .ino", true);
+        LinearLayout.LayoutParams exportLp = matchHeight(dp(50));
+        exportLp.topMargin = dp(12);
+        flash.addView(export, exportLp);
+        export.setOnClickListener(v -> exportFirmwareSketch());
+        MaterialButton copyGuide = button("Salin wiring dan langkah", false);
+        LinearLayout.LayoutParams guideLp = matchHeight(dp(48));
+        guideLp.topMargin = dp(8);
+        flash.addView(copyGuide, guideLp);
+        copyGuide.setOnClickListener(v -> {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(ClipData.newPlainText("MOCHI_WIRING.md",
+                    "ESP32-C3 SuperMini + OLED SSD1306 128x64 I2C\nOLED VCC -> 3V3\nOLED GND -> GND\nOLED SDA -> GPIO0\nOLED SCL -> GPIO1\n\nFlash: Arduino IDE, board ESP32C3 Dev Module, libraries Adafruit GFX dan Adafruit SSD1306."));
+            toast("Panduan perakitan disalin.");
+        });
+        modeContainer.addView(flash);
+
+        LinearLayout code = card();
+        code.addView(sectionTitle("Pratinjau kode .ino"));
+        code.addView(text("Kode sumber lengkap disertakan sebagai aset aplikasi. Kamu dapat melihat atau menyalinnya tanpa internet.",
+                12, activePalette.muted, false));
+        MaterialButton preview = button("Tampilkan kode sumber", false);
+        code.addView(preview, matchHeight(dp(48)));
+        TextView codeView = text("", 10, activePalette.text, false);
+        codeView.setTypeface(Typeface.MONOSPACE);
+        codeView.setTextIsSelectable(true);
+        codeView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        codeView.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 16));
+        codeView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
+        previewLp.topMargin = dp(10);
+        code.addView(codeView, previewLp);
+        preview.setOnClickListener(v -> {
+            if (codeView.getVisibility() == View.VISIBLE) {
+                codeView.setVisibility(View.GONE);
+                preview.setText("Tampilkan kode sumber");
+                return;
+            }
+            String source = getFirmware();
+            if (source == null) {
+                toast("Firmware .ino tidak ditemukan.");
+                return;
+            }
+            codeView.setText(source);
+            codeView.setVisibility(View.VISIBLE);
+            preview.setText("Sembunyikan kode");
+        });
+        modeContainer.addView(code);
+    }
+
+    private void exportFirmwareSketch() {
+        String source = getFirmware();
+        if (source == null || source.trim().isEmpty()) {
+            toast("Firmware .ino tidak tersedia.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, "MochiRobot_v2.ino");
+        startActivityForResult(intent, REQ_EXPORT_FIRMWARE);
     }
 
     private void showGuide() {
