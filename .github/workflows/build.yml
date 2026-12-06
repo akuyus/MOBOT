@@ -33,6 +33,13 @@ jobs:
         env:
           GRADLE_OPTS: -Xmx5g -Dfile.encoding=UTF-8
         run: gradle --no-daemon --max-workers=2 :app:assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MOBOT-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Run Android 11 (API 30) emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -44,12 +51,6 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: cd android && gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MOBOT-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
 
   firmware:
     name: Compile ESP32-C3 firmware
