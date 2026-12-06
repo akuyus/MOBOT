@@ -83,8 +83,10 @@ struct Pengaturan {
   bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
   bool     petAktif       = true;  // kebutuhan dan mood otomatis bisa dimatikan dari aplikasi
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
-  char     ssid[16]       = "mobo"; // SSID hotspot default
+  char     ssid[16]       = "mobo"; // SSID hotspot konfigurasi/pemulihan
   char     sandi[16]      = "12121212";
+  char     rumahSsid[33]  = "";
+  char     rumahSandi[65] = "";
 };
 Pengaturan cfg;
 
@@ -1262,8 +1264,12 @@ void muatPengaturan() {
   } else {
     String s = prefs.getString("ssid", "mobo");
     String p = prefs.getString("sandi", "12121212");
+    String rs = prefs.getString("r_ssid", "");
+    String rp = prefs.getString("r_pass", "");
     snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
     snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
+    snprintf(cfg.rumahSsid, sizeof cfg.rumahSsid, "%s", rs.c_str());
+    snprintf(cfg.rumahSandi, sizeof cfg.rumahSandi, "%s", rp.c_str());
     rapikanPengaturan();
   }
 }
@@ -1276,6 +1282,8 @@ void simpanPengaturan() {
   prefs.putULong64("id64", cfg.maskIdle);
   prefs.putUInt("idl", (uint32_t)(cfg.maskIdle & 0xFFFFFFFFULL)); // kompatibilitas firmware lama
   prefs.putString("ssid", cfg.ssid);     prefs.putString("sandi", cfg.sandi);
+  prefs.putString("r_ssid", cfg.rumahSsid);
+  prefs.putString("r_pass", cfg.rumahSandi);
   cfgKotor = false;
 }
 
@@ -1387,7 +1395,7 @@ void hInfo() {                                        // status ringkas, dipangg
       VERSI,(int)fase,efekAktif>=0?EFEK[efekAktif].kode:"",nAntri,sisa,(int)WiFi.softAPgetStationNum(),
       cfg.petAktif?1:0,(unsigned)kebutuhanLapar,(unsigned)kebutuhanHaus,(unsigned)kebutuhanCapek,mochiMarah?1:0,
       gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal);
-  j.aman(cfg.ssid); j.f("\"}");
+  j.aman(cfg.ssid); j.f("\",\"wifiRumah\":%d}", WiFi.status() == WL_CONNECTED ? 1 : 0);
   kirimJson(b);
 }
 
@@ -1407,7 +1415,8 @@ void kirimPengaturan() {
       cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
       cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0,
       cfg.petAktif ? 1 : 0, (unsigned long long)cfg.maskIdle);
-  j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
+  j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi);
+  j.f("\",\"rumahTerpasang\":%d}", strlen(cfg.rumahSsid) ? 1 : 0);
   kirimJson(b);
 }
 
@@ -1545,11 +1554,31 @@ void hGpx() {
 void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
   sentuhWifi();
   String a = server.arg("a");
+  if (a == "mati" && strlen(cfg.rumahSsid)) {
+    galatJson(409, "Wi-Fi rumah aktif; hapus konfigurasi rumah untuk mematikan Wi-Fi");
+    return;
+  }
   if (a == "mati") aksiTunda = 1;
   else if (a == "ulang") aksiTunda = 2;
   else { galatJson(400, "aksi"); return; }
   tAksiTunda = kini + 700;
   kirimJson("{\"ok\":true}");
+}
+
+void hWifiRumah() {
+  sentuhWifi();
+  String ssid = server.arg("ssid");
+  String sandi = server.arg("sandi");
+  if (!teksValid(ssid.c_str(), 1, 32)) { galatJson(400, "ssid rumah"); return; }
+  if (!teksValid(sandi.c_str(), 8, 63)) { galatJson(400, "sandi rumah"); return; }
+  snprintf(cfg.rumahSsid, sizeof cfg.rumahSsid, "%s", ssid.c_str());
+  snprintf(cfg.rumahSandi, sizeof cfg.rumahSandi, "%s", sandi.c_str());
+  prefs.putString("r_ssid", cfg.rumahSsid);
+  prefs.putString("r_pass", cfg.rumahSandi);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(cfg.rumahSsid, cfg.rumahSandi);
+  kirimJson("{\"ok\":true,\"connecting\":true}");
 }
 
 void hReset() {
@@ -1577,6 +1606,7 @@ void siapkanRute() {
   server.on("/api/rawat", HTTP_POST, hRawat);
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
+  server.on("/api/wifi/home", HTTP_POST, hWifiRumah);
   server.on("/api/reset", HTTP_POST, hReset);
   server.onNotFound(hTidakAda);
 }
@@ -1586,7 +1616,8 @@ void tampilNotif(Notif n, uint32_t ms) { notif = n; notifSampai = kini + ms; has
 
 void wifiNyala(uint32_t now) {
   if (wifiAktif) return;
-  WiFi.mode(WIFI_AP);
+  WiFi.mode(strlen(cfg.rumahSsid) ? WIFI_AP_STA : WIFI_AP);
+  WiFi.setAutoReconnect(true);
   WiFi.softAPConfig(IP_AP, IP_AP, IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(cfg.ssid, cfg.sandi, 1, 0, 3)) {
     Serial.println("WiFi: softAP gagal");
@@ -1597,12 +1628,21 @@ void wifiNyala(uint32_t now) {
   MDNS.begin("mochi");                                // bonus: http://mochi.local
   server.begin();
   wifiAktif = true; tWifiAktivitas = now;
+  if (strlen(cfg.rumahSsid)) {
+    WiFi.begin(cfg.rumahSsid, cfg.rumahSandi);
+    Serial.printf("WiFi rumah: mencoba SSID %s\\n", cfg.rumahSsid);
+  }
   ledWifiTerapkan();
   Serial.printf("WiFi aktif: %s / %s -> http://192.168.4.1\n", cfg.ssid, cfg.sandi);
 }
 
 void wifiMati() {
   if (!wifiAktif) return;
+  if (strlen(cfg.rumahSsid)) {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setAutoReconnect(true);
+    return; // jaringan rumah dan hotspot pemulihan tetap aktif
+  }
   server.stop();
   MDNS.end();
   WiFi.softAPdisconnect(true);
@@ -1613,6 +1653,10 @@ void wifiMati() {
 }
 
 void toggleWifi(uint32_t now) {
+  if (wifiAktif && strlen(cfg.rumahSsid)) {
+    tampilNotif(N_WIFI_ON, 2500);
+    return; // tombol BOOT tidak memutus koneksi jaringan rumah
+  }
   if (wifiAktif) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
   else { wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }}
 
@@ -1626,8 +1670,17 @@ void resetPabrik() {
 void loopWifi(uint32_t now) {
   if (wifiAktif) {
     server.handleClient();
-    if (cfg.wifiMenit && sejak(now, tWifiAktivitas) > cfg.wifiMenit * 60000UL) {   // ditinggal: hemat baterai
+    // Jangan matikan radio saat kredensial router rumah sudah disimpan.
+    if (!strlen(cfg.rumahSsid) && cfg.wifiMenit
+        && sejak(now, tWifiAktivitas) > cfg.wifiMenit * 60000UL) {
       wifiMati(); tampilNotif(N_WIFI_OFF, 2000);
+    }
+    static uint32_t tCobaRumah = 0;
+    if (strlen(cfg.rumahSsid) && WiFi.status() != WL_CONNECTED
+        && sejak(now, tCobaRumah) > 30000UL) {
+      tCobaRumah = now;
+      WiFi.disconnect(false, false);
+      WiFi.begin(cfg.rumahSsid, cfg.rumahSandi);
     }
   }
   if (aksiTunda && sudah(now, tAksiTunda)) {
