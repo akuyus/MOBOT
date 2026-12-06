@@ -1638,6 +1638,11 @@ void wifiNyala(uint32_t now) {
 
 void wifiMati() {
   if (!wifiAktif) return;
+  if (strlen(cfg.rumahSsid)) {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setAutoReconnect(true);
+    return; // jaringan rumah dan hotspot pemulihan tetap aktif
+  }
   server.stop();
   MDNS.end();
   WiFi.softAPdisconnect(true);
@@ -1648,6 +1653,10 @@ void wifiMati() {
 }
 
 void toggleWifi(uint32_t now) {
+  if (wifiAktif && strlen(cfg.rumahSsid)) {
+    tampilNotif(N_WIFI_ON, 2500);
+    return; // tombol BOOT tidak memutus koneksi jaringan rumah
+  }
   if (wifiAktif) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
   else { wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }}
 
