@@ -164,6 +164,7 @@ check("System theme follows Android appearance and keeps Light/Dark overrides", 
 check("Google Maps navigation remains external and independent from GPS trip recording", 'mapsIntent.setPackage("com.google.android.apps.maps")' in main and "startTripRecording(\"Google Maps • \" + destination)" in main and "TripRecorderService.ACTION_START" in main)
 check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)
 check("Android 11 emulator test is part of CI", "api-level: 30" in workflow and ":app:connectedDebugAndroidTest" in workflow and (ROOT / "android/app/src/androidTest/java/com/mochi/robot/Android11MaterialCompatibilityTest.java").exists())
+check("CI runs for pull requests targeting main", "pull_request:" in workflow and "branches: [main]" in workflow)
 check("no Navigation SDK dependency", "com.google.android.libraries.navigation" not in gradle)
 check("no API key configuration in workflow", "MOCHI_MAPS_API_KEY" not in workflow)
 check("original sketch archive retained", (ROOT / "original-v1.0/mochi_robot/mochi_robot.ino").exists())
