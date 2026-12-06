@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
                 materialColor(com.google.android.material.R.attr.colorOutlineVariant, fallback.cardStroke),
                 materialColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback.muted),
                 materialColor(com.google.android.material.R.attr.colorOnSurface, fallback.text),
-                materialColor(com.google.android.material.R.attr.colorPrimary, fallback.accent),
+                materialColor(androidx.appcompat.R.attr.colorPrimary, fallback.accent),
                 materialColor(com.google.android.material.R.attr.colorOnPrimary, fallback.accentOn),
                 materialColor(com.google.android.material.R.attr.colorSurfaceContainer, fallback.innerCard),
                 materialColor(com.google.android.material.R.attr.colorSurfaceContainerHighest, fallback.input),
