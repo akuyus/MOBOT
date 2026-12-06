@@ -32,3 +32,8 @@ Format awal yang disarankan untuk diuji: WAV PCM mono 16-bit 16 kHz. Upload ke C
 
 ## Flash partition requirement
 The combined sketch plus secure TLS trust bundle exceeds the Arduino ESP32-C3 default 1.25 MiB app partition. The CI/build profile therefore uses **Huge APP (3 MB No OTA / 1 MB SPIFFS)**. This requires a genuine **4 MB flash** ESP32-C3 board and disables OTA firmware updates; firmware updates must be flashed over USB. Confirm the board's flash size before changing the partition layout. Do not select this profile on 2 MB flash variants.
+
+
+
+## Catatan baterai cadangan RTC dan arus tidur
+Periksa topologi modul DS3231 sebelum memasang baterai backup: modul dengan rangkaian pengisian LIR2032 tidak boleh diberi CR2032 non-rechargeable tanpa menonaktifkan rangkaian charging. Deep-sleep mengurangi konsumsi ESP32, tetapi bukan berarti semua modul mati; hitung/ukur arus gabungan regulator, RTC, TTP223, OLED, SD, dan amplifier.
