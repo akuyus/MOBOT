@@ -2593,7 +2593,9 @@ public class MainActivity extends Activity {
                 + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas\\n"
                 + "• Timer istirahat sederhana\\n"
                 + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\\n"
-                + "• Google Maps, impor GPX, pelacakan GPS, dan riwayat perjalanan\\n\\n"
+                + "• Google Maps, impor GPX, pelacakan GPS, dan riwayat perjalanan\\n"
+                + "• Wi-Fi rumah dan kontrol jarak jauh opsional via Mochi Cloud\\n"
+                + "• Menu Rakit: wiring, checklist, langkah flashing, dan ekspor firmware .ino\\n\\n"
                 + "Perangkat\\nESP32-C3 SuperMini · OLED SSD1306 128×64 I²C\\n"
                 + "SDA GPIO0 · SCL GPIO1 · VCC 3V3\\n\\n"
                 + "Favorit dan jurnal tersimpan di ponsel. Lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama aplikasi aktif.";
