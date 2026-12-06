@@ -32,6 +32,9 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.provider.OpenableColumns;
 import android.util.Xml;
+import android.util.Base64;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.SystemClock;
@@ -90,6 +93,12 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -128,6 +137,7 @@ public class MainActivity extends Activity {
     private EditText hostInput;
     private EditText homeSsidInput;
     private EditText homePasswordInput;
+    private EditText cloudCodeInput;
     private EditText destinationInput;
     private TextView statusText;
     private TextView robotText;
@@ -1160,6 +1170,26 @@ public class MainActivity extends Activity {
         homeWifiLp.topMargin = dp(8);
         connection.addView(saveHomeWifi, homeWifiLp);
         saveHomeWifi.setOnClickListener(v -> saveHomeWifi());
+
+        connection.addView(sectionTitle("Aktifkan kontrol jarak jauh"));
+        connection.addView(text("Buat kode sekali pakai di dashboard Mochi Cloud, lalu masukkan di sini. Mochi harus sudah tersambung ke Wi-Fi rumah 2,4 GHz.", 11, activePalette.muted, false));
+        TextInputLayout cloudCodeField = inputField("", "Kode pairing Mochi Cloud");
+        cloudCodeInput = cloudCodeField.getEditText();
+        if (cloudCodeInput != null) {
+            cloudCodeInput.setSingleLine(true);
+            cloudCodeInput.setFilters(new android.text.InputFilter[]{
+                    new android.text.InputFilter.LengthFilter(8),
+                    (source, start, end, dest, dstart, dend) ->
+                            source.toString().toUpperCase(Locale.ROOT)
+            });
+        }
+        connection.addView(cloudCodeField);
+        MaterialButton pairCloud = button("Hubungkan ke Mochi Cloud", true);
+        LinearLayout.LayoutParams pairCloudLp = matchHeight(dp(48));
+        pairCloudLp.topMargin = dp(8);
+        connection.addView(pairCloud, pairCloudLp);
+        pairCloud.setOnClickListener(v -> pairCloud());
+
         deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
                 11, activePalette.muted, false);
         deviceSummary.setPadding(dp(1), dp(8), 0, 0);
@@ -2468,6 +2498,171 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static final String CLOUD_API_BASE =
+            "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
+    private static final String CLOUD_KEY_ALIAS = "MochiBuddyCloudToken";
+
+    private SecretKey getCloudEncryptionKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (!keyStore.containsAlias(CLOUD_KEY_ALIAS)) {
+            KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(CLOUD_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .setUserAuthenticationRequired(false)
+                    .build());
+            generator.generateKey();
+        }
+        return (SecretKey) keyStore.getKey(CLOUD_KEY_ALIAS, null);
+    }
+
+    private String encryptCloudValue(String value) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, getCloudEncryptionKey());
+        byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        ByteBuffer buffer = ByteBuffer.allocate(cipher.getIV().length + encrypted.length);
+        buffer.put(cipher.getIV());
+        buffer.put(encrypted);
+        return Base64.encodeToString(buffer.array(), Base64.NO_WRAP);
+    }
+
+    private String loadCloudCredential(String key) {
+        try {
+            String encoded = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getString(key, "");
+            if (encoded.isEmpty()) return "";
+            byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            byte[] iv = new byte[12];
+            buffer.get(iv);
+            byte[] encrypted = new byte[buffer.remaining()];
+            buffer.get(encrypted);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getCloudEncryptionKey(),
+                    new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private void storeCloudCredentials(String token, String deviceId) throws Exception {
+        String encryptedToken = encryptCloudValue(token);
+        String encryptedDevice = encryptCloudValue(deviceId);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("cloud_token_enc", encryptedToken)
+                .putString("cloud_device_id_enc", encryptedDevice)
+                .apply();
+    }
+
+    private void pairCloud() {
+        String code = cloudCodeInput == null ? "" :
+                cloudCodeInput.getText().toString().trim().toUpperCase(Locale.ROOT);
+        if (!code.matches("[A-HJ-NP-Z2-9]{8}")) {
+            toast("Masukkan kode pairing 8 karakter dari dashboard Mochi Cloud.");
+            return;
+        }
+        String host = saveRobotHost();
+        hideKeyboard();
+        setStatus("Memasangkan Mochi ke cloud…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException("Sambungkan HP ke hotspot Mochi atau jaringan lokal robot.");
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/cloud/pair"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(12000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+                String payload = "code=" + java.net.URLEncoder.encode(code, "UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.getBytes(StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) throw new IOException("Pairing ditolak (HTTP " + status + "). Pastikan Wi-Fi rumah Mochi aktif.");
+                StringBuilder response = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+                JSONObject json = new JSONObject(response.toString());
+                if (!json.optBoolean("ok", false)) throw new IOException("Respons pairing tidak valid.");
+                storeCloudCredentials(json.getString("token"), json.getString("deviceId"));
+                runOnUiThread(() -> {
+                    if (cloudCodeInput != null) cloudCodeInput.setText("");
+                    setStatus("Mochi berhasil dipasangkan. Kontrol jarak jauh siap saat robot online.");
+                    toast("Mochi Cloud berhasil dihubungkan.");
+                });
+            } catch (Exception e) {
+                setStatus("Pairing cloud gagal: " + e.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private boolean sendCloudCommand(String path, String body) throws Exception {
+        String token = loadCloudCredential("cloud_token_enc");
+        String deviceId = loadCloudCredential("cloud_device_id_enc");
+        if (token.isEmpty() || deviceId.isEmpty()) return false;
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(CLOUD_API_BASE + "/api/device/command/" + deviceId);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(4500);
+            connection.setReadTimeout(4500);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            JSONObject payload = new JSONObject();
+            payload.put("route", path);
+            payload.put("body", body);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Cloud HTTP " + status);
+            return true;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private JSONObject fetchCloudStatus() throws Exception {
+        String token = loadCloudCredential("cloud_token_enc");
+        String deviceId = loadCloudCredential("cloud_device_id_enc");
+        if (token.isEmpty() || deviceId.isEmpty()) throw new IOException("Mochi belum dipasangkan ke cloud.");
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(CLOUD_API_BASE + "/api/device/status/" + deviceId);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(4500);
+            connection.setReadTimeout(4500);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Cloud HTTP " + status);
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+            return new JSONObject(response.toString()).optJSONObject("device");
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     private void testRobotConnection() {
         String host = saveRobotHost();
         hideKeyboard();
@@ -2512,6 +2707,17 @@ public class MainActivity extends Activity {
                 String details = describeWifiNetworks();
                 runOnUiThread(() -> {
                     robotText.setText("Koneksi gagal");
+                    try {
+                        JSONObject cloud = fetchCloudStatus();
+                        if (cloud != null) {
+                            boolean online = cloud.optBoolean("online", false);
+                            robotText.setText(online ? "Terhubung • Mochi melalui Cloud" : "Mochi Cloud • robot belum online");
+                            if (deviceSummary != null) deviceSummary.setText("Terakhir terlihat: " + cloud.optLong("lastSeen", 0));
+                            networkHint.setText("Jalur cloud aktif. Perintah dapat dikirim dari luar jaringan rumah.");
+                            setStatus(online ? "Koneksi cloud ke Mochi berhasil." : "Cloud terhubung, menunggu Mochi online.");
+                            return;
+                        }
+                    } catch (Exception cloudError) { }
                     if (deviceSummary != null) deviceSummary.setText("Belum ada data langsung dari robot. Periksa hotspot Mochi dan coba lagi.");
                     playSfx(SFX_ERROR);
                     networkHint.setText(connectionHelpText(details));
@@ -2611,8 +2817,19 @@ public class MainActivity extends Activity {
                 }
                 int code = connection.getResponseCode();
                 if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-            } catch (Exception e) {
-                setStatus("Perintah ke Mochi gagal: " + e.getMessage());
+                return;
+            } catch (Exception localError) {
+                if (connection != null) connection.disconnect();
+                try {
+                    if (sendCloudCommand(path, body)) {
+                        setStatus("Perintah dikirim melalui Mochi Cloud.");
+                        return;
+                    }
+                } catch (Exception cloudError) {
+                    setStatus("Perintah lokal dan cloud gagal: " + cloudError.getMessage());
+                    return;
+                }
+                setStatus("Perintah ke Mochi gagal: " + localError.getMessage());
             } finally {
                 if (connection != null) connection.disconnect();
             }
