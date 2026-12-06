@@ -113,7 +113,7 @@ check("History is a dedicated destination with its own screen", "showHistoryMode
 check("Light and Dark Material 3 fallback palettes exist", "if (lightMode)" in main and all(x in main for x in ("0xFFFFFBFF", "0xFF211F26", "0xFFF7F2FA", "0xFF141218")))
 check("theme selection persists across launches", 'getBoolean("light_mode", false)' in main and 'putBoolean("light_mode", lightMode)' in main)
 check("header theme control slides its sun/moon icon", "class ThemeToggleView extends View" in main and "ValueAnimator.ofFloat" in main and "themeToggle.setOnClickListener(v -> toggleTheme())" in main and "setContentDescription" in main)
-check("selected tab styling survives whole-screen theme refresh", 'target.setTag(selected ? "mochi-tab-selected" : "mochi-tab-idle")' in main and '"mochi-tab-selected".equals(tag)' in main and '"mochi-tab-idle".equals(tag)' in main)
+check("Material 3 bottom navigation keeps its active indicator and semantic colors", "bottomNavigation.setItemActiveIndicatorColor" in main and "bottomNavigation.setItemIconTintList" in main and "bottomNavigation.setItemTextColor" in main and "applyNavigationTheme()" in main)
 check("GPX preview recolors route markers after theme changes", "pointPaint.setColor(activePalette == null ? 0xFF63D7B0 : activePalette.routeStart)" in main and "pointPaint.setColor(activePalette == null ? 0xFFFFA76A : activePalette.routeEnd)" in main)
 check("GPX upload entry and picker", 'button("UNGGAH FILE GPX DARI HP"' in main and "Intent.ACTION_OPEN_DOCUMENT" in main)
 check("GPX upload has root validation and 10 MB cap", "validGpxRoot" in main and "MAX_GPX_BYTES" in main and "LimitedInputStream" in main and "FEATURE_PROCESS_DOCDECL" in main)
