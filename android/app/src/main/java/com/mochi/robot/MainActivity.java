@@ -687,13 +687,16 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(activePalette.statusBar);
         getWindow().setNavigationBarColor(activePalette.background);
         int flags = lightMode ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
-        if (lightMode && android.os.Build.VERSION.SDK_INT >= 26) {
+        if (lightMode && Build.VERSION.SDK_INT >= 26) {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         getWindow().getDecorView().setSystemUiVisibility(flags);
         if (mainScroll != null) mainScroll.setBackgroundColor(activePalette.background);
         if (rootLayout != null) rootLayout.setBackgroundColor(activePalette.background);
+        applyNavigationTheme();
     }
+
+
 
     private int resolveThemeTextColor(int originalColor) {
         if (activePalette == null) return originalColor;
@@ -710,6 +713,8 @@ public class MainActivity extends Activity {
         }
         return originalColor;
     }
+
+
 
     private void applyThemeToView(View view) {
         if (view == null || activePalette == null) return;
@@ -2169,38 +2174,44 @@ public class MainActivity extends Activity {
     private String describeRobotDashboard(JSONObject json) {
         int phase = json.optInt("fase", -1);
         String[] phases = {"Terjaga", "Mengantuk", "Tidur", "Layar mati"};
-        String phaseText = phase >= 0 && phase < phases.length ? phases[phase] : "Fase tidak diketahui";
-        String effect = json.optString("efek", "");
+        String phaseText = phase >= 0 && phase < phases.length
+                ? phases[phase] : "Fase tidak diketahui";
+        String effect = json.optString("efek", "Idle");
         if (effect.isEmpty()) effect = "Idle";
-        return "STATUS LANGSUNG  •  " + phaseText
-                + "\nEkspresi: " + effect
-                + "  •  Antrean: " + json.optInt("antri", 0)
-                + "\nWi-Fi: " + json.optString("ssid", "Mochi")
-                + "  •  Perangkat terhubung: " + json.optInt("klien", 0)
-                + "\nKebutuhan: lapar " + json.optInt("lapar", 0) + "%"
-                + "  •  haus " + json.optInt("haus", 0) + "%"
-                + "  •  capek " + json.optInt("capek", 0) + "%"
-                + (json.optInt("marah", 0) == 1 ? "\nMood: Mochi sedang marah" : "\nMood: stabil");
+        return "Status langsung · " + phaseText
+                + "\\nEkspresi: " + effect
+                + " · Antrean: " + json.optInt("antri", 0)
+                + "\\nWi-Fi: " + json.optString("ssid", "Mochi")
+                + " · Perangkat terhubung: " + json.optInt("klien", 0)
+                + "\\nKebutuhan: lapar " + json.optInt("lapar", 0) + "%"
+                + " · haus " + json.optInt("haus", 0) + "%"
+                + " · capek " + json.optInt("capek", 0) + "%"
+                + (json.optInt("marah", 0) == 1
+                ? "\\nMood: Mochi sedang marah" : "\\nMood: stabil");
     }
 
+
+
     private void showAppProfile() {
-        String message = "MOCHI BUDDY — ROBOT COMPANION\n\n"
-                + "Pendamping personal untuk merawat dan mengendalikan Mochi. Aplikasi ini bekerja secara lokal dengan ESP32-C3 SuperMini melalui Wi-Fi robot.\n\n"
-                + "FITUR UTAMA\n"
-                + "• Galeri 40 ekspresi aktif OLED plus 4 perilaku fase tidur, favorit, dan riwayat ekspresi\n"
-                + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas lokal\n"
-                + "• Timer istirahat sederhana di dalam aplikasi\n"
-                + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\n"
-                + "• Google Maps eksternal serta impor GPX dan pelacakan GPS\n\n"
-                + "PERANGKAT\nESP32-C3 SuperMini • OLED SSD1306 128×64 I²C\n"
-                + "SDA GPIO0 • SCL GPIO1 • VCC 3V3\n\n"
-                + "Catatan: data favorit dan jurnal tersimpan di HP. Nilai lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama proses aplikasi masih aktif.";
+        String message = "Mochi Buddy · Pendamping robot personal\\n\\n"
+                + "Aplikasi ini mengendalikan Mochi secara lokal melalui ESP32-C3 SuperMini dan Wi-Fi robot.\\n\\n"
+                + "Fitur utama\\n"
+                + "• Galeri 40 ekspresi aktif OLED, favorit, dan ekspresi terbaru\\n"
+                + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas\\n"
+                + "• Timer istirahat sederhana\\n"
+                + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\\n"
+                + "• Google Maps, impor GPX, pelacakan GPS, dan riwayat perjalanan\\n\\n"
+                + "Perangkat\\nESP32-C3 SuperMini · OLED SSD1306 128×64 I²C\\n"
+                + "SDA GPIO0 · SCL GPIO1 · VCC 3V3\\n\\n"
+                + "Favorit dan jurnal tersimpan di ponsel. Lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama aplikasi aktif.";
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Tentang Mochi Buddy")
                 .setMessage(message)
-                .setPositiveButton("TUTUP", null)
+                .setPositiveButton("Tutup", null)
                 .show();
     }
+
+
 
     private String saveRobotHost() {
         String host = normalizeHost(hostInput == null ? null : hostInput.getText().toString());
@@ -2319,12 +2330,23 @@ public class MainActivity extends Activity {
     }
 
     private String connectionHelpHtml(String details) {
-        return "<html><meta name='viewport' content='width=device-width, initial-scale=1'><body style='font-family:sans-serif;background:#111722;color:#fff;padding:22px'>"
-                + "<h2>HP belum berada di jaringan Mochi</h2><p>Alamat Wi-Fi HP saat ini: <b>"
-                + details + "</b></p><p>1. Buka pengaturan Wi-Fi Android.</p><p>2. Sambungkan ke hotspot <b>mobo</b>.</p>"
-                + "<p>3. Sandi: <b>12121212</b>.</p><p>4. Pilih <b>Tetap terhubung</b> walau jaringan tidak memiliki internet.</p>"
-                + "<p>5. Kembali ke aplikasi lalu tekan <b>Muat Ulang Panel</b>.</p><p>Hotspot Mochi menggunakan alamat 192.168.4.1.</p></body></html>";
+        return "<!doctype html><html lang='id'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<body style='margin:0;background:#f7f2fa;color:#211a24;font:16px/1.55 sans-serif;padding:24px'>"
+                + "<main style='max-width:540px;margin:auto;background:#fffaff;border-radius:28px;padding:24px;border:1px solid #e7e0eb'>"
+                + "<div style='width:48px;height:48px;border-radius:16px;background:#eadff7;color:#6750a4;display:grid;place-items:center;font-size:24px'>⌁</div>"
+                + "<h2 style='font-size:23px;margin:18px 0 8px'>Hubungkan ke Wi-Fi Mochi</h2>"
+                + "<p style='color:#625b66'>Ponsel belum berada pada jaringan robot.</p>"
+                + "<p style='padding:12px 14px;background:#f1ebf7;border-radius:16px'>Alamat Wi-Fi ponsel: <b>"
+                + details + "</b></p><ol style='padding-left:22px'>"
+                + "<li>Buka pengaturan Wi-Fi Android.</li><li>Sambungkan ke jaringan <b>mobo</b>.</li>"
+                + "<li>Gunakan kata sandi awal <b>12121212</b>.</li>"
+                + "<li>Pilih tetap terhubung meskipun jaringan tidak memiliki internet.</li>"
+                + "<li>Kembali ke aplikasi lalu uji koneksi lagi.</li></ol>"
+                + "<p style='padding:12px 14px;background:#eadff7;border-radius:16px;color:#381e72'>Alamat robot: <b>192.168.4.1</b></p>"
+                + "</main></body></html>";
     }
+
+
 
     private void robotPost(String path, String body) {
         String host = saveRobotHost();
@@ -2609,44 +2631,54 @@ public class MainActivity extends Activity {
         view.setTag(Integer.valueOf(color));
         view.setTextSize(size);
         view.setTextColor(resolveThemeTextColor(color));
-        view.setLineSpacing(dp(2), 1.0f);
-        view.setTypeface(Typeface.create(bold ? "sans-serif-rounded" : "sans-serif",
-                bold ? Typeface.BOLD : Typeface.NORMAL));
+        view.setLineSpacing(dp(3), 1.02f);
+        view.setIncludeFontPadding(false);
+        view.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif",
+                Typeface.NORMAL));
+        view.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY);
         return view;
     }
+
+
 
     private TextView sectionTitle(String value) {
-        TextView view = text(value, 14,
-                activePalette == null ? ACCENT : activePalette.accent, true);
+        TextView view = text(value, 18,
+                activePalette == null ? Color.DKGRAY : activePalette.text, true);
         view.setTag("mochi-section-title");
-        view.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
-        view.setPadding(0, 0, 0, dp(10));
+        view.setPadding(0, 0, 0, dp(12));
         return view;
     }
 
+
+
     private TextInputLayout inputField(String value, String hint) {
-        int fill = activePalette == null ? 0xFF202735 : activePalette.input;
-        int outline = activePalette == null ? 0xFF465164 : activePalette.inputStroke;
-        int foreground = activePalette == null ? Color.WHITE : activePalette.text;
-        int muted = activePalette == null ? 0xFF909AAA : activePalette.muted;
+        int fill = activePalette == null ? 0xFFF4F0F7 : activePalette.input;
+        int outline = activePalette == null ? 0xFF79747E : activePalette.inputStroke;
+        int foreground = activePalette == null ? 0xFF1D1B20 : activePalette.text;
+        int muted = activePalette == null ? 0xFF625B66 : activePalette.muted;
 
         TextInputLayout field = new TextInputLayout(this);
         field.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_FILLED);
-        field.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
+        field.setBoxCornerRadii(dp(18), dp(18), dp(18), dp(18));
         field.setBoxBackgroundColor(fill);
         field.setBoxStrokeColor(outline);
         field.setDefaultHintTextColor(ColorStateList.valueOf(muted));
-        field.setHintTextColor(ColorStateList.valueOf(activePalette == null ? 0xFF79D9B8 : activePalette.accent));
+        field.setHintTextColor(ColorStateList.valueOf(
+                activePalette == null ? 0xFF6750A4 : activePalette.accent));
         field.setHint(hint);
         field.setTag("mochi-input-field");
+        field.setBoxStrokeWidth(0);
+        field.setBoxStrokeWidthFocused(dp(2));
 
         TextInputEditText edit = new TextInputEditText(this);
         edit.setSingleLine(true);
         edit.setText(value);
         edit.setTextColor(foreground);
-        edit.setTextSize(14);
-        edit.setPadding(dp(12), dp(12), dp(12), dp(12));
+        edit.setHintTextColor(muted);
+        edit.setTextSize(16);
+        edit.setPadding(dp(16), dp(15), dp(16), dp(13));
         edit.setTag("mochi-input-text");
+        edit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         field.addView(edit, new TextInputLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2657,29 +2689,34 @@ public class MainActivity extends Activity {
         return field;
     }
 
+
+
     private MaterialButton button(String label, boolean primary) {
         MaterialButton result = new MaterialButton(this);
         result.setText(label);
-        result.setTextSize(12);
+        result.setTextSize(14);
         result.setAllCaps(false);
-        result.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
-        int primaryFill = activePalette == null ? MINT : activePalette.accent;
-        int primaryText = activePalette == null ? 0xFF10221D : activePalette.accentOn;
-        int neutralFill = activePalette == null ? 0xFF20323A : activePalette.neutralButton;
-        int neutralStroke = activePalette == null ? 0xFF344B50 : activePalette.neutralButtonStroke;
+        result.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        int primaryFill = activePalette == null ? 0xFF6750A4 : activePalette.accent;
+        int primaryText = activePalette == null ? Color.WHITE : activePalette.accentOn;
+        int neutralFill = activePalette == null ? 0xFFEADDFF : activePalette.neutralButton;
+        int neutralStroke = activePalette == null ? 0xFFCAC4D0 : activePalette.cardStroke;
         int fill = primary ? primaryFill : neutralFill;
         int foreground = primary ? primaryText
-                : (activePalette == null ? 0xFFE8F0ED : activePalette.text);
-        int stroke = primary ? fill : neutralStroke;
-        styleMaterialButton(result, fill, foreground, primary ? fill : neutralFill, 20);
+                : (activePalette == null ? 0xFF1D1B20 : activePalette.text);
+        styleMaterialButton(result, fill, foreground, primary ? fill : neutralStroke, 20);
         result.setTag(primary ? "mochi-primary-button" : "mochi-neutral-button");
         result.setInsetTop(0);
         result.setInsetBottom(0);
-        result.setPadding(dp(10), 0, dp(10), 0);
-        result.setMinHeight(dp(48));
-        result.setElevation(dp(1));
+        result.setPadding(dp(16), 0, dp(16), 0);
+        result.setMinHeight(dp(50));
+        result.setMinimumHeight(dp(50));
+        result.setElevation(0f);
+        result.setStateListAnimator(null);
         return result;
     }
+
+
 
     private void styleMaterialButton(MaterialButton target, int fill, int foreground,
                                      int stroke, int radiusDp) {
@@ -2689,24 +2726,34 @@ public class MainActivity extends Activity {
         target.setStrokeWidth(stroke == fill ? 0 : dp(1));
         target.setCornerRadius(dp(radiusDp));
         target.setRippleColor(ColorStateList.valueOf(
-                MaterialColors.compositeARGBWithAlpha(fill, 40)));
+                MaterialColors.compositeARGBWithAlpha(foreground, 28)));
     }
+
+
 
     private LinearLayout card() {
         LinearLayout result = new LinearLayout(this);
         result.setOrientation(LinearLayout.VERTICAL);
-        result.setPadding(dp(18), dp(18), dp(18), dp(18));
-        result.setBackground(roundRect(
-                activePalette == null ? CARD : activePalette.card,
-                activePalette == null ? 0xFF30464B : activePalette.cardStroke, 28));
+        result.setPadding(dp(20), dp(20), dp(20), dp(20));
+        ShapeAppearanceModel shape = ShapeAppearanceModel.builder()
+                .setAllCorners(CornerFamily.ROUNDED, dp(26))
+                .build();
+        MaterialShapeDrawable surface = new MaterialShapeDrawable(shape);
+        surface.setFillColor(ColorStateList.valueOf(
+                activePalette == null ? 0xFFFFFBFF : activePalette.card));
+        surface.setStroke(dp(1), activePalette == null ? 0xFFE7E0EB : activePalette.cardStroke);
+        result.setBackground(surface);
         result.setTag("mochi-card");
-        result.setElevation(0);
+        result.setElevation(0f);
+        result.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
+        lp.bottomMargin = dp(14);
         result.setLayoutParams(lp);
         return result;
     }
+
+
 
     private LinearLayout.LayoutParams matchHeight(int height) {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
