@@ -522,8 +522,8 @@ public class MainActivity extends Activity {
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setPadding(dp(10), 0, 0, 0);
-        brand.addView(text("Mochi Buddy", 18, activePalette.text, true));
-        brand.addView(text("Teman robotmu", 11, activePalette.muted, false));
+        brand.addView(text("MOBOT", 18, activePalette.text, true));
+        brand.addView(text("Your Little Travel Buddy", 10, activePalette.muted, false));
         appBar.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
@@ -827,8 +827,27 @@ public class MainActivity extends Activity {
 
     private void showNavigationMode() {
         LinearLayout destination = card();
+        destination.addView(sectionTitle("Midnight Transit"));
+        destination.addView(text("Temukan tujuan dan mulai perjalanan bersama Mochi.", 12, activePalette.muted, false));
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.setOrientation(LinearLayout.HORIZONTAL);
+        String[] places = {"⌂ Rumah", "⌂ Sekolah", "⌂ Kantor"};
+        for (String place : places) {
+            MaterialButton shortcut = button(place, false);
+            shortcut.setTextSize(10);
+            LinearLayout.LayoutParams shortcutLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+            shortcutLp.rightMargin = dp(5);
+            shortcuts.addView(shortcut, shortcutLp);
+            shortcut.setOnClickListener(v -> {
+                String value = place.endsWith("Rumah") ? "Rumah" : place.endsWith("Sekolah") ? "Sekolah" : "Kantor";
+                if (destinationInput != null) destinationInput.setText(value);
+            });
+        }
+        LinearLayout.LayoutParams shortcutsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shortcutsLp.topMargin = dp(10);
+        destination.addView(shortcuts, shortcutsLp);
         destination.addView(sectionTitle("Tujuan perjalanan"));
-        destination.addView(text("Masukkan alamat, nama tempat, atau titik tujuan. MOBOT akan membuka Google Maps di ponsel.",
+        destination.addView(text("Masukkan alamat atau nama tempat. Navigasi dibuka melalui Google Maps.",
                 13, activePalette.muted, false));
         TextInputLayout field = inputField("", "Contoh: Stasiun Gubeng, Surabaya");
         destinationInput = field.getEditText();
