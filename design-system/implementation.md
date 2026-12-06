@@ -31,7 +31,9 @@ Android 12+ may apply wallpaper dynamic color to neutral surface roles when the 
 - Maps: destination input, Google Maps handoff, trip recording status and explanation.
 - GPX: local GPX import, route preview, start/stop tracking and guidance.
 - History: local trip archive, active recording state, 30-day retention and confirmed deletion.
-- Global shell: theme toggle, sound preference, app status, bottom navigation, onboarding/name sheet and dialogs.
+- Global shell: theme chooser with System / Light / Dark, sound preference, app status, bottom navigation, onboarding/name sheet and dialogs.
+- System theme resolves Android's current UI mode on launch/recreation; legacy saved Light/Dark choices are migrated without changing existing users' preferences.
+- Google Maps remains an external navigation handoff; MOBOT's foreground location recorder remains independent and writes local GPX history with 30-day retention.
 
 The UI migration must preserve robot API routes, firmware protocol, GPS permissions, GPX parsing, local trip storage and the foreground recorder. A mode switch must not restart or duplicate recording.
 
