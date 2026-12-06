@@ -1,120 +1,73 @@
-# MOBOT Component Specification
+# MOBOT Material You Component Specification
 
-This file is the component-level contract for the native app and the interactive design-system playground.
+Shared contract for the native Android app and AppDeploy design-system preview.
 
 ## Global shell
-- App bar height: 56 dp compact / 64 dp where supporting actions require room.
-- Page inset: 20 dp compact, 24 dp medium, 32 dp expanded.
-- Content max width: 720 dp for text-led pages; Maps can use available width.
-- Section spacing: 24 dp. Card padding: 16 dp, hero card 20–24 dp.
-- Every tappable row or icon control must expose a 48 × 48 dp target.
+- Compact: 4-item Material 3 bottom navigation (Mochi, Maps, GPX, Riwayat).
+- Medium/expanded: use a navigation rail and bounded content when adaptive layouts are implemented.
+- App bar: 56–64 dp; page inset 20 dp compact, 24 dp medium, 32 dp expanded.
+- Section spacing: 16–24 dp; standard card padding 16–20 dp.
+- Every interactive target is at least 48 × 48 dp.
 
-## Component inventory
-
+## Components
 ### Buttons
-- Filled: one primary action per visible region; cyan semantic primary.
-- Tonal: secondary, low-risk action; primaryContainer surface.
-- Outlined: neutral action or alternative.
-- Text: inline, tertiary action.
-- Destructive: error role; never use pink as destructive red.
-- Disabled: reduce emphasis and block interaction; preserve readable label.
-- Height: 48 dp standard; icon-only controls still receive 48 dp hit area.
+- Filled: one primary action per visible region.
+- Tonal: supporting action on a container surface.
+- Outlined: neutral alternative.
+- Text: low-emphasis inline action.
+- Destructive actions use semantic error colors, never brand pink/amber.
+- Standard control height 48–52 dp; icon controls have 48 dp hit area.
 
-### Cards
-- Standard: surfaceContainerLow, 16 dp radius, 16 dp padding.
-- Hero: surface role, 24 dp radius, 20–24 dp padding.
-- Map floating card: elevated surface with restrained shadow and scrim as needed.
-- Do not nest multiple cards unnecessarily.
+### Surfaces and cards
+- Standard cards use surfaceContainerLow, subtle outline and 24–28 dp rounded corners.
+- Hero surfaces use mode-specific tonal containers and 28–32 dp corners.
+- Map floating controls use elevated surface and never obscure stop/finish actions.
+- Avoid unnecessary nested cards.
 
-### Navigation
-- Compact: 4-item bottom navigation (Home, Maps, GPX, Histori); Settings under profile/overflow.
-- Medium: Navigation Rail.
-- Expanded: Navigation Rail + content; optional list/detail two-pane for history.
-- Preserve selected destination after app process restoration where applicable.
+### Text fields
+- Filled Material text fields with floating labels, semantic focus outline, clear-text affordance and readable error state.
+- Labels and helper/error text remain visible in both schemes.
 
 ### Chips and status
-- Filter chips: history filters (7 hari, 30 hari, all if product policy permits).
-- Assist chips: shortcuts (Pilih GPX, Sambungkan robot).
-- Status chips always combine icon + concise text.
-- Avoid status communicated only through cyan/green/pink.
+- Expression catalog uses accessible tonal chips with 48 dp minimum touch targets.
+- Filter chips show selected state through container, text and accessibility state.
+- Status combines icon and text; color is never the only signal.
 
 ### Dialogs and sheets
-- Dialog: delete trip confirmation, permission rationale.
-- Bottom sheet: route options, destination detail, GPX file detail.
-- Keep map context visible behind sheet.
-- Provide clear cancel/confirm actions with non-ambiguous labels.
+- Material dialogs for destructive confirmation and permission rationale.
+- Bottom sheets for pet naming and contextual options.
+- Confirm destructive actions with explicit consequences and a cancel path.
 
-### Lists
-- History list rows show trip title, date, duration, distance.
-- Journal list rows show event and time.
-- Settings grouped by Device, Appearance, Feedback, Accessibility, About.
-- Avoid dense paragraphs in list rows.
+### Navigation
+- Four primary destinations: Mochi, Maps, GPX, Riwayat.
+- Preserve selected destination and do not reset GPX/recorder state during mode changes.
 
-## Mode-specific layouts
+## Mode-specific visual systems
+### Home / Ekspresi — Mochi Garden
+- Pink-led interaction containers; cyan stays Mochi's face/connection identity.
+- Hero companion artwork, expressive catalog, quick actions and care tools.
+- Favorites and recent expressions remain available.
 
-### Home / Ekspresi
-1. Small greeting and robot connection state.
-2. Hero companion panel: expression artwork is primary.
-3. Main action: expression gallery / interact.
-4. Supporting modules: mood/needs, favorites, journal.
-5. Empty/error connection state must not hide expression gallery.
+### Maps — Midnight Transit
+- Cyan route/navigation accent on cool neutral surfaces.
+- Destination field and Google Maps handoff are primary.
+- Recording status and GPS permission are explicit text + icon states.
 
-### Maps
-1. Map is the primary canvas.
-2. Route/navigation sheet contains destination and MOBOT recording status.
-3. GPS permission and GPS lock are explicit text+icon states.
-4. Keep stop/finish accessible; no decorative overlay can cover it.
-5. MOBOT's recorder and Google Maps external session are separate systems.
+### GPX — Fern Trail
+- Leaf-green progress and route accents.
+- Import, preview, GPS state and start/stop controls are visually distinct.
+- File validation, location permission and weak GPS states remain explicit.
 
-### GPX
-1. Import action and route preview at top.
-2. Persistent status: locating / recording / paused / completed / failed.
-3. Metrics: elapsed + distance primary, speed secondary.
-4. Start, pause, finish distinct; finish uses destructive/strong confirmation when data loss is possible.
-5. Invalid file, empty route, no permission, location disabled, and weak GPS accuracy states.
+### History — Warm Archive
+- Warm amber accent on neutral archive surfaces.
+- Trip rows show title, date, duration and distance when available.
+- 30-day retention and confirmed local deletion remain visible.
 
-### History
-1. Header: “Perjalanan 30 hari terakhir”.
-2. Date-grouped timeline.
-3. Trip cards: title/date/duration/distance/route thumbnail.
-4. Empty state suggests a Maps or GPX trip.
-5. Delete-all confirmation clearly states that local GPX files are removed.
+## Adaptive and accessibility rules
+- Compact < 600 dp: one column and bottom navigation.
+- Medium 600–839 dp: navigation rail and wider content.
+- Expanded >= 840 dp: rail + bounded content; two-pane history where useful.
+- Support landscape, large font scale, TalkBack and reduced motion.
+- Loading, empty, ready, active, paused, completed, permission-denied, offline and error states must be distinguishable.
 
-### Settings
-- Device: connection, SSID, firmware, OLED state.
-- Appearance: System/Light/Dark and Dynamic Color policy.
-- Feedback: master sound, optional haptics.
-- Accessibility: reduced motion.
-- About: app and firmware version.
-
-## Adaptive rules
-- Compact < 600 dp: bottom bar and one column.
-- Medium 600–839 dp: rail and wider card layout.
-- Expanded >= 840 dp: rail plus bounded main content; two-pane where useful.
-- Use window width and safe insets, not device labels alone.
-- Test landscape and font scaling.
-
-## States each data-driven screen must support
-- Loading / locating.
-- Empty.
-- Ready.
-- Active / recording.
-- Paused.
-- Completed.
-- Permission denied.
-- Offline / robot disconnected.
-- Error / retry.
-- Disabled / unavailable.
-
-See `tokens.json` for exact semantic roles and `motion-sfx.md` for transition behavior.
-
-
-## Mode theme application
-
-Each mode uses a dedicated palette and surface motif, defined in [mode-themes.md](mode-themes.md) and `tokens.json`. The native tab bar has four destinations arranged as two rows on compact phones so labels remain readable:
-- Ekspresi — Mochi Garden (pink-led)
-- Google Maps — Midnight Transit (cyan-led)
-- Maps GPX — Fern Trail (leaf-green-led)
-- Riwayat — Warm Archive (amber-led)
-
-Mode theme is applied to the page canvas, app cards, primary/neutral buttons, section heading, text fields, tabs, route preview and status accents. Error and warning states continue to use semantic status roles.
+Exact semantic colors and motion tokens are in `tokens.json`; mode accents and motifs are in `mode-themes.md`.
