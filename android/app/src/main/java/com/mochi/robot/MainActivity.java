@@ -505,38 +505,46 @@ public class MainActivity extends Activity {
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(activePalette.background);
 
-        // Material 3 top app bar.
+        // Material You app bar, following the reference preview.
         LinearLayout appBar = new LinearLayout(this);
         appBar.setGravity(Gravity.CENTER_VERTICAL);
         appBar.setOrientation(LinearLayout.HORIZONTAL);
-        appBar.setPadding(dp(20), dp(10), dp(20), dp(8));
+        appBar.setPadding(dp(16), dp(9), dp(16), dp(9));
 
         AvatarView avatar = new AvatarView(this);
-        appBar.addView(avatar, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        appBar.addView(avatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setPadding(dp(12), 0, 0, 0);
-        brand.addView(text("Mochi Buddy", 21, activePalette.text, true));
-        brand.addView(text("Teman robotmu", 12, activePalette.muted, false));
+        brand.setPadding(dp(10), 0, 0, 0);
+        brand.addView(text("Mochi Buddy", 18, activePalette.text, true));
+        brand.addView(text("Teman robotmu", 11, activePalette.muted, false));
         appBar.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         themeToggle = new ThemeToggleView(this);
         themeToggle.setLightMode(lightMode, false);
         themeToggle.setOnClickListener(v -> toggleTheme());
-        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(58), dp(40));
-        themeLp.leftMargin = dp(6);
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(52), dp(38));
+        themeLp.leftMargin = dp(5);
         appBar.addView(themeToggle, themeLp);
 
         soundButton = button("♫", false);
-        soundButton.setTextSize(19);
+        soundButton.setTextSize(18);
         soundButton.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        soundLp.leftMargin = dp(8);
+        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        soundLp.leftMargin = dp(5);
         appBar.addView(soundButton, soundLp);
         initSoundButton();
         soundButton.setOnClickListener(v -> toggleSound());
+
+        MaterialButton profile = button("⚙", false);
+        profile.setTextSize(18);
+        profile.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams profileLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        profileLp.leftMargin = dp(5);
+        appBar.addView(profile, profileLp);
+        profile.setOnClickListener(v -> showAppProfile());
         shell.addView(appBar);
 
         ScrollView scroll = new ScrollView(this);
@@ -547,101 +555,8 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(8), dp(20), dp(24));
+        page.setPadding(dp(16), dp(8), dp(16), dp(20));
         scroll.addView(page);
-
-        // Friendly companion hero with the animated Mochi illustration.
-        LinearLayout hero = card();
-        hero.setTag("mochi-hero-card");
-        LinearLayout heroContent = new LinearLayout(this);
-        heroContent.setOrientation(LinearLayout.HORIZONTAL);
-        heroContent.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        copy.addView(text("Teman kecil,\\npetualangan besar.", 24, activePalette.text, true));
-        TextView greeting = text("Halo, aku " + getPetName() + ". Yuk mulai!", 13,
-                activePalette.muted, false);
-        LinearLayout.LayoutParams greetingLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        greetingLp.topMargin = dp(9);
-        copy.addView(greeting, greetingLp);
-        heroContent.addView(copy, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        MochiMascotView mascot = new MochiMascotView(this);
-        heroContent.addView(mascot, new LinearLayout.LayoutParams(dp(126), dp(132)));
-        hero.addView(heroContent);
-        page.addView(hero);
-
-        // Connection is a first-class setup surface, not a small footer field.
-        LinearLayout connection = card();
-        connection.addView(sectionTitle("Koneksi robot"));
-        connection.addView(text("Sambungkan ponsel ke Wi-Fi Mochi untuk mengirim ekspresi dan perawatan.",
-                13, activePalette.muted, false));
-        TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getString("robot_host", "192.168.4.1"), "Alamat robot");
-        hostInput = hostField.getEditText();
-        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hostLp.topMargin = dp(14);
-        connection.addView(hostField, hostLp);
-
-        MaterialButton connect = button("Uji koneksi", true);
-        LinearLayout.LayoutParams connectLp = matchHeight(dp(52));
-        connectLp.topMargin = dp(3);
-        connection.addView(connect, connectLp);
-        connect.setOnClickListener(v -> testRobotConnection());
-
-        robotText = text("Belum terhubung", 14, activePalette.text, true);
-        robotText.setPadding(0, dp(12), 0, dp(2));
-        connection.addView(robotText);
-        networkHint = text("Wi-Fi Mochi: mobo · kata sandi awal: 12121212",
-                12, activePalette.muted, false);
-        networkHint.setPadding(0, dp(2), 0, 0);
-        connection.addView(networkHint);
-        deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
-                12, activePalette.muted, false);
-        deviceSummary.setPadding(0, dp(10), 0, 0);
-        connection.addView(deviceSummary);
-        page.addView(connection);
-
-        LinearLayout features = card();
-        features.addView(sectionTitle("Yang bisa kamu lakukan"));
-        LinearLayout featureGrid = new LinearLayout(this);
-        featureGrid.setOrientation(LinearLayout.VERTICAL);
-        String[][] featureRows = {
-                {"Ekspresi", "Pilih 40+ ekspresi dan lihat Mochi bereaksi"},
-                {"Navigasi", "Buka Google Maps atau ikuti rute GPX"},
-                {"Perawatan", "Pantau mood dan kebutuhan virtual Mochi"},
-                {"Kenangan", "Simpan dan lihat riwayat perjalanan"}
-        };
-        for (String[] item : featureRows) {
-            LinearLayout feature = new LinearLayout(this);
-            feature.setOrientation(LinearLayout.VERTICAL);
-            feature.setPadding(dp(13), dp(12), dp(13), dp(12));
-            feature.setBackground(roundRect(activePalette.innerCard, activePalette.innerCard, 18));
-            feature.addView(text(item[0], 14, activePalette.text, true));
-            TextView detail = text(item[1], 12, activePalette.muted, false);
-            LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            detailLp.topMargin = dp(3);
-            feature.addView(detail, detailLp);
-            LinearLayout.LayoutParams featureLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            featureLp.bottomMargin = dp(8);
-            featureGrid.addView(feature, featureLp);
-        }
-        features.addView(featureGrid);
-        MaterialButton about = button("Tentang perangkat dan aplikasi", false);
-        LinearLayout.LayoutParams aboutLp = matchHeight(dp(48));
-        aboutLp.topMargin = dp(7);
-        features.addView(about, aboutLp);
-        about.setOnClickListener(v -> showAppProfile());
-        MaterialButton renamePet = button("Ganti nama Mochi", false);
-        LinearLayout.LayoutParams renameLp = matchHeight(dp(48));
-        renameLp.topMargin = dp(7);
-        features.addView(renamePet, renameLp);
-        renamePet.setOnClickListener(v -> promptPetNameIfNeeded(true));
-        page.addView(features);
 
         modeContainer = new LinearLayout(this);
         modeContainer.setOrientation(LinearLayout.VERTICAL);
@@ -649,13 +564,13 @@ public class MainActivity extends Activity {
 
         statusText = text("Siap menemani Mochi.", 12, activePalette.muted, false);
         statusText.setGravity(Gravity.CENTER);
-        statusText.setPadding(dp(8), dp(10), dp(8), dp(4));
+        statusText.setPadding(dp(8), dp(12), dp(8), dp(8));
         page.addView(statusText);
 
         shell.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        // Real Material 3 bottom navigation with the selected-item indicator.
+        // Persistent Material 3 bottom navigation.
         bottomNavigation = new BottomNavigationView(this);
         bottomNavigation.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED);
         bottomNavigation.setItemHorizontalTranslationEnabled(false);
@@ -681,10 +596,10 @@ public class MainActivity extends Activity {
         bottomNavigation.setSelectedItemId(NAV_HOME);
         LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        navLp.leftMargin = dp(12);
-        navLp.rightMargin = dp(12);
-        navLp.topMargin = dp(4);
-        navLp.bottomMargin = dp(8);
+        navLp.leftMargin = dp(10);
+        navLp.rightMargin = dp(10);
+        navLp.topMargin = dp(3);
+        navLp.bottomMargin = dp(6);
         shell.addView(bottomNavigation, navLp);
 
         rootLayout.addView(shell, new FrameLayout.LayoutParams(
@@ -692,8 +607,6 @@ public class MainActivity extends Activity {
         setContentView(rootLayout);
         applyWindowTheme();
     }
-
-
 
 
 
@@ -886,11 +799,14 @@ public class MainActivity extends Activity {
             internalNavSelection = false;
         }
 
-        addModeHeader(mode);
-        if ("expression".equals(mode)) showOledMode();
-        else if ("navigation".equals(mode)) showNavigationMode();
-        else if ("gpx".equals(mode)) showGpxMode();
-        else showHistoryMode();
+        if ("expression".equals(mode)) {
+            showOledMode();
+        } else {
+            addModeHeader(mode);
+            if ("navigation".equals(mode)) showNavigationMode();
+            else if ("gpx".equals(mode)) showGpxMode();
+            else showHistoryMode();
+        }
 
         applyThemeToView(rootLayout);
         modeContainer.animate().alpha(1f).translationY(0f).setDuration(220).start();
@@ -1124,67 +1040,153 @@ public class MainActivity extends Activity {
 
 
     private void showOledMode() {
-        LinearLayout control = card();
-        control.addView(sectionTitle("Kontrol cepat"));
-        control.addView(text("Kirim reaksi langsung ke robot. Pastikan status koneksi di beranda sudah aktif.",
-                13, activePalette.muted, false));
+        // Welcome hero with the animated Mochi mascot.
+        LinearLayout hero = card();
+        hero.setTag("mochi-hero-card");
+        hero.setPadding(dp(18), dp(18), dp(10), dp(16));
+        hero.setMinimumHeight(dp(178));
+        LinearLayout heroContent = new LinearLayout(this);
+        heroContent.setGravity(Gravity.CENTER_VERTICAL);
+        heroContent.setOrientation(LinearLayout.HORIZONTAL);
 
-        LinearLayout firstRow = new LinearLayout(this);
-        firstRow.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton happy = button("Senang", false);
-        MaterialButton surprise = button("Terkejut", false);
-        firstRow.addView(happy, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams surpriseLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        surpriseLp.leftMargin = dp(8);
-        firstRow.addView(surprise, surpriseLp);
-        LinearLayout.LayoutParams firstLp = new LinearLayout.LayoutParams(
+        LinearLayout heroCopy = new LinearLayout(this);
+        heroCopy.setOrientation(LinearLayout.VERTICAL);
+        TextView eyebrow = text("SELAMAT DATANG KEMBALI", 9, activePalette.accent, true);
+        eyebrow.setLetterSpacing(0.08f);
+        heroCopy.addView(eyebrow);
+        TextView greeting = text("Halo, " + getPetName() + ".", 25, activePalette.text, true);
+        greeting.setPadding(0, dp(5), 0, dp(5));
+        heroCopy.addView(greeting);
+        TextView intro = text("Si kecil siap menemani ekspresi dan petualanganmu.",
+                12, activePalette.muted, false);
+        intro.setMaxWidth(dp(190));
+        heroCopy.addView(intro);
+        TextView rename = text("Ganti nama  ›", 12, activePalette.accent, true);
+        rename.setPadding(0, dp(10), 0, 0);
+        rename.setOnClickListener(v -> promptPetNameIfNeeded(true));
+        heroCopy.addView(rename);
+        heroContent.addView(heroCopy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        MochiMascotView mascot = new MochiMascotView(this);
+        heroContent.addView(mascot, new LinearLayout.LayoutParams(dp(124), dp(132)));
+        hero.addView(heroContent);
+        modeContainer.addView(hero);
+
+        // Live robot connection state sits above the connection form.
+        LinearLayout status = new LinearLayout(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setOrientation(LinearLayout.HORIZONTAL);
+        status.setPadding(dp(13), dp(11), dp(13), dp(11));
+        status.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 22));
+        TextView statusGlyph = text("⌁", 22, activePalette.accent, true);
+        statusGlyph.setGravity(Gravity.CENTER);
+        statusGlyph.setBackground(roundRect(activePalette.neutralButton,
+                activePalette.neutralButtonStroke, 14));
+        status.addView(statusGlyph, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout statusCopy = new LinearLayout(this);
+        statusCopy.setOrientation(LinearLayout.VERTICAL);
+        statusCopy.setPadding(dp(10), 0, 0, 0);
+        robotText = text("Belum terhubung", 12, activePalette.text, true);
+        statusCopy.addView(robotText);
+        networkHint = text("Sambungkan ponsel ke Wi-Fi Mochi", 10, activePalette.muted, false);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        firstLp.topMargin = dp(14);
-        control.addView(firstRow, firstLp);
+        hintLp.topMargin = dp(2);
+        statusCopy.addView(networkHint, hintLp);
+        status.addView(statusCopy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        modeContainer.addView(status);
 
-        LinearLayout secondRow = new LinearLayout(this);
-        secondRow.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton sleep = button("Tidurkan", false);
-        MaterialButton wake = button("Bangunkan", false);
-        secondRow.addView(sleep, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams wakeLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        wakeLp.leftMargin = dp(8);
-        secondRow.addView(wake, wakeLp);
-        LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
+        // Real connection card, not the demo-only action from the web preview.
+        LinearLayout connection = card();
+        connection.addView(sectionTitle("Koneksi robot"));
+        connection.addView(text("Alamat lokal ESP32-C3", 11, activePalette.muted, false));
+        TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString("robot_host", "192.168.4.1"), "Alamat perangkat");
+        hostInput = hostField.getEditText();
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        secondLp.topMargin = dp(8);
-        control.addView(secondRow, secondLp);
+        hostLp.topMargin = dp(12);
+        connection.addView(hostField, hostLp);
+        MaterialButton connect = button("Uji koneksi", true);
+        LinearLayout.LayoutParams connectLp = matchHeight(dp(50));
+        connectLp.topMargin = dp(4);
+        connection.addView(connect, connectLp);
+        connect.setOnClickListener(v -> testRobotConnection());
+        TextView wifiHint = text("Wi-Fi awal: mobo  ·  Kata sandi: 12121212",
+                10, activePalette.muted, false);
+        wifiHint.setPadding(dp(1), dp(9), 0, 0);
+        connection.addView(wifiHint);
+        deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
+                11, activePalette.muted, false);
+        deviceSummary.setPadding(dp(1), dp(8), 0, 0);
+        connection.addView(deviceSummary);
+        modeContainer.addView(connection);
 
-        happy.setOnClickListener(v -> {
-            playSfx(SFX_HAPPY);
-            robotPost("/api/main", "k=senang");
-            recordRecentExpression("senang");
-            recordCompanionActivity("Mochi dibuat senang");
-        });
-        surprise.setOnClickListener(v -> {
-            robotPost("/api/main", "k=kaget");
-            recordRecentExpression("kaget");
-            recordCompanionActivity("Mochi dibuat kaget");
-        });
-        sleep.setOnClickListener(v -> {
-            robotPost("/api/aksi", "a=tidur");
-            recordCompanionActivity("Mochi mulai tidur");
-        });
-        wake.setOnClickListener(v -> {
-            robotPost("/api/aksi", "a=bangun");
-            recordCompanionActivity("Mochi dibangunkan");
-        });
-        modeContainer.addView(control);
+        // Four prominent quick actions, retaining their real robot commands.
+        LinearLayout quick = card();
+        quick.addView(sectionTitle("Kontrol cepat"));
+        quick.addView(text("Aksi singkat untuk Mochi", 11, activePalette.muted, false));
+        String[][] actions = {
+                {"😊  Senang", "happy"}, {"😲  Terkejut", "surprise"},
+                {"🌙  Tidur", "sleep"}, {"☀️  Bangunkan", "wake"}
+        };
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(8);
+            for (int col = 0; col < 2; col++) {
+                String[] action = actions[rowIndex * 2 + col];
+                MaterialButton tile = button(action[0], false);
+                tile.setTextSize(13);
+                tile.setGravity(Gravity.CENTER);
+                tile.setMinHeight(dp(76));
+                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(0,
+                        dp(76), 1);
+                if (col > 0) tileLp.leftMargin = dp(8);
+                row.addView(tile, tileLp);
+                tile.setOnClickListener(v -> {
+                    switch (action[1]) {
+                        case "happy":
+                            playSfx(SFX_HAPPY);
+                            robotPost("/api/main", "k=senang");
+                            recordRecentExpression("senang");
+                            recordCompanionActivity("Mochi dibuat senang");
+                            break;
+                        case "surprise":
+                            robotPost("/api/main", "k=kaget");
+                            recordRecentExpression("kaget");
+                            recordCompanionActivity("Mochi dibuat kaget");
+                            break;
+                        case "sleep":
+                            robotPost("/api/aksi", "a=tidur");
+                            recordCompanionActivity("Mochi mulai tidur");
+                            break;
+                        default:
+                            robotPost("/api/aksi", "a=bangun");
+                            recordCompanionActivity("Mochi dibangunkan");
+                            break;
+                    }
+                });
+            }
+            quick.addView(row, rowLp);
+        }
+        modeContainer.addView(quick);
 
+        // Full expression catalog, favorites, recent actions, rest timer and journal.
         addExpressionCatalog();
 
+        // Keep the ESP32 OLED dashboard available below the main companion tools.
         LinearLayout panel = card();
         panel.addView(sectionTitle("Dashboard layar robot"));
-        panel.addView(text("Panel ini terhubung langsung ke halaman kontrol yang disajikan ESP32-C3 melalui Wi-Fi lokal.",
-                12, activePalette.muted, false));
+        panel.addView(text("Panel ini terhubung langsung ke ESP32-C3 melalui Wi-Fi lokal.",
+                11, activePalette.muted, false));
         MaterialButton refresh = button("Muat ulang dashboard", false);
         LinearLayout.LayoutParams refreshLp = matchHeight(dp(48));
-        refreshLp.topMargin = dp(12);
+        refreshLp.topMargin = dp(10);
         panel.addView(refresh, refreshLp);
         refresh.setOnClickListener(v -> openOledPanel());
 
@@ -1233,13 +1235,12 @@ public class MainActivity extends Activity {
             return false;
         });
         LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(620));
-        webLp.topMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(420));
+        webLp.topMargin = dp(10);
         panel.addView(oledWebView, webLp);
         modeContainer.addView(panel);
         openOledPanel();
     }
-
 
 
 
