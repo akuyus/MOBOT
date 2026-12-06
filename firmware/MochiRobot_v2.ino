@@ -35,6 +35,10 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -1207,6 +1211,31 @@ void cekFase(uint32_t now) {
 // ======================= 11. PENGATURAN TERSIMPAN (NVS) =======================
 // Disimpan di memori flash ESP32 (Preferences), jadi tetap ada setelah dimatikan.
 Preferences prefs;
+char cloudToken[65] = "";
+char cloudDeviceId[67] = "";
+const char CLOUD_API_BASE[] = "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
+const char AMAZON_ROOT_CA1[] PROGMEM = R"PEM(
+-----BEGIN CERTIFICATE-----
+MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF
+ADA5MQswCQYDVQQGEwJVUzEPMA0GA1UEChMGQW1hem9uMRkwFwYDVQQDExBBbWF6
+b24gUm9vdCBDQSAxMB4XDTE1MDUyNjAwMDAwMFoXDTM4MDExNzAwMDAwMFowOTEL
+MAkGA1UEBhMCVVMxDzANBgNVBAoTBkFtYXpvbjEZMBcGA1UEAxMQQW1hem9uIFJv
+b3QgQ0EgMTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALJ4gHHKeNXj
+ca9HgFB0fW7Y14h29Jlo91ghYPl0hAEvrAIthtOgQ3pOsqTQNroBvo3bSMgHFzZM
+9O6II8c+6zf1tRn4SWiw3te5djgdYZ6k/oI2peVKVuRF4fn9tBb6dNqcmzU5L/qw
+IFAGbHrQgLKm+a/sRxmPUDgH3KKHOVj4utWp+UhnMJbulHheb4mjUcAwhmahRWa6
+VOujw5H5SNz/0egwLX0tdHA114gk957EWW67c4cX8jJGKLhD+rcdqsq08p8kDi1L
+93FcXmn/6pUCyziKrlA4b9v7LWIbxcceVOF34GfID5yHI9Y/QCB/IIDEgEw+OyQm
+jgSubJrIqg0CAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMC
+A YYwHQYDVR0OBBYEFIQYzIU07LwMlJQuCFmcx7IQTgoIMA0GCSqGSIb3DQEBCwUA
+A4IBAQCY8jdaQZChGsV2USggNiMOruYou6r4lK5IpDB/G/wkjUu0yKGX9rbxenDI
+U5PMCCjjmCXPI6T53iHTfIUJrU6adTrCC2qJeHZERxhlbI1Bjjt/msv0tadQ1wUs
+N+gDS63pYaACbvXy8MWy7Vu33PqUXHeeE6V/Uq2V8viTO96LXFvKWlJbYK8U90vv
+o/ufQJVtMVT8QtPHRh8jrdkPSHCa2XV4cdFyQzR1bldZwgJcJmApzyMZFo6IQ6XU
+5MsI+yMRQ+hDKXJioaldXgjUkK642M4UwtBV8ob2xJNDd2ZhwLnoQdeXeGADbkpy
+rqXRfboQnoZsG4q5WTP468SQvvG5
+-----END CERTIFICATE-----
+)PEM";
 bool     cfgKotor = false;
 uint32_t tCfgKotor = 0;
 
@@ -1276,6 +1305,10 @@ void muatPengaturan() {
     String p = prefs.getString("sandi", "12121212");
     String rs = prefs.getString("r_ssid", "");
     String rp = prefs.getString("r_pass", "");
+    String ct = prefs.getString("cl_tok", "");
+    String ci = prefs.getString("cl_id", "");
+    snprintf(cloudToken, sizeof cloudToken, "%s", ct.c_str());
+    snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", ci.c_str());
     snprintf(cfg.ssid, sizeof cfg.ssid, "%s", s.c_str());
     snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
     snprintf(cfg.rumahSsid, sizeof cfg.rumahSsid, "%s", rs.c_str());
@@ -1591,6 +1624,78 @@ void hWifiRumah() {
   kirimJson("{\"ok\":true,\"connecting\":true}");
 }
 
+String jsonStringValue(const String &json, const char *key) {
+  String marker = String("\\\"") + key + "\\\"";
+  int p = json.indexOf(marker);
+  if (p < 0) return "";
+  p = json.indexOf(':', p + marker.length());
+  if (p < 0) return "";
+  p++;
+  while (p < (int)json.length() && (json[p] == ' ' || json[p] == '\\n')) p++;
+  if (p >= (int)json.length() || json[p] != '"') return "";
+  p++;
+  String out;
+  bool escape = false;
+  for (; p < (int)json.length(); p++) {
+    char c = json[p];
+    if (escape) { out += c; escape = false; }
+    else if (c == '\\\\') escape = true;
+    else if (c == '"') break;
+    else out += c;
+  }
+  return out;
+}
+
+void hCloudPair() {
+  sentuhWifi();
+  String code = server.arg("code");
+  code.trim();
+  code.toUpperCase();
+  if (code.length() != 8) { galatJson(400, "kode pairing"); return; }
+  if (WiFi.status() != WL_CONNECTED) {
+    galatJson(503, "Mochi belum terhubung ke Wi-Fi rumah/internet");
+    return;
+  }
+  WiFiClientSecure tls;
+  tls.setCACert(AMAZON_ROOT_CA1);
+  HTTPClient http;
+  String url = String(CLOUD_API_BASE) + "/api/device/claim";
+  if (!http.begin(tls, url)) { galatJson(502, "cloud tidak dapat dibuka"); return; }
+  http.setConnectTimeout(4000);
+  http.setTimeout(5000);
+  http.addHeader("Content-Type", "application/json");
+  String mac = WiFi.macAddress();
+  String payload = "{\\\"code\\\":\\\"" + code + "\\\",\\\"mac\\\":\\\"" + mac + "\\\",\\\"name\\\":\\\"Mochi\\\"}";
+  int status = http.POST(payload);
+  String response = http.getString();
+  http.end();
+  if (status < 200 || status >= 300) {
+    galatJson(status == 410 ? 410 : 502, "pairing cloud ditolak");
+    return;
+  }
+  String token = jsonStringValue(response, "token");
+  String deviceId = jsonStringValue(response, "deviceId");
+  if (token.length() != 64 || deviceId.length() != 66) {
+    galatJson(502, "respons pairing cloud tidak valid");
+    return;
+  }
+  snprintf(cloudToken, sizeof cloudToken, "%s", token.c_str());
+  snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", deviceId.c_str());
+  prefs.putString("cl_tok", cloudToken);
+  prefs.putString("cl_id", cloudDeviceId);
+  char out[180];
+  snprintf(out, sizeof out, "{\\\"ok\\\":true,\\\"deviceId\\\":\\\"%s\\\",\\\"token\\\":\\\"%s\\\"}", cloudDeviceId, cloudToken);
+  kirimJson(out);
+}
+
+void hCloudStatus() {
+  sentuhWifi();
+  char out[120];
+  snprintf(out, sizeof out, "{\\\"paired\\\":%d,\\\"wifiHome\\\":%d,\\\"deviceId\\\":\\\"%s\\\"}",
+      cloudToken[0] ? 1 : 0, WiFi.status() == WL_CONNECTED ? 1 : 0, cloudDeviceId);
+  kirimJson(out);
+}
+
 void hReset() {
   sentuhWifi();
   if (!(server.arg("a") == "ya")) { galatJson(400, "konfirmasi"); return; }
@@ -1617,6 +1722,8 @@ void siapkanRute() {
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/wifi/home", HTTP_POST, hWifiRumah);
+  server.on("/api/cloud/pair", HTTP_POST, hCloudPair);
+  server.on("/api/cloud/status", HTTP_GET, hCloudStatus);
   server.on("/api/reset", HTTP_POST, hReset);
   server.onNotFound(hTidakAda);
 }
