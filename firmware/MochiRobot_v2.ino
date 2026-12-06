@@ -2057,6 +2057,8 @@ void ds3231Begin() {
   if (!rtcReady) Serial.println("DS3231 belum terdeteksi; alarm berbasis RTC tidak tersedia.");
 }
 
+bool jadwalkanAlarmBerikutnya();
+
 void ds3231SyncNtp(uint32_t now) {
   if (WiFi.status() != WL_CONNECTED) return;
   if (!ntpStarted) {
