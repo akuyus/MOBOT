@@ -37,6 +37,7 @@
 #include <Preferences.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -1626,6 +1627,7 @@ void hWifiRumah() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(cfg.rumahSsid, cfg.rumahSandi);
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
   kirimJson("{\"ok\":true,\"connecting\":true}");
 }
 
@@ -1659,6 +1661,14 @@ void hCloudPair() {
   if (code.length() != 8) { galatJson(400, "kode pairing"); return; }
   if (WiFi.status() != WL_CONNECTED) {
     galatJson(503, "Mochi belum terhubung ke Wi-Fi rumah/internet");
+    return;
+  }
+  if (time(nullptr) < 1700000000) {
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    for (uint8_t i = 0; i < 16 && time(nullptr) < 1700000000; i++) delay(500);
+  }
+  if (time(nullptr) < 1700000000) {
+    galatJson(503, "Waktu internet belum tersinkron untuk TLS");
     return;
   }
   WiFiClientSecure tls;
@@ -1937,6 +1947,11 @@ void cloudWorker(void *parameter) {
     portEXIT_CRITICAL(&cloudMux);
 
     if (token[0] && deviceId[0] && WiFi.status() == WL_CONNECTED) {
+      if (time(nullptr) < 1700000000) {
+        configTime(0, 0, "pool.ntp.org", "time.google.com");
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        continue;
+      }
       WiFiClientSecure tls;
       tls.setCACert(AMAZON_ROOT_CA1);
       HTTPClient http;
