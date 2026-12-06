@@ -2096,7 +2096,7 @@ void rtcProgramAlarm1(time_t epoch) {
   Wire.write(dsDecToBcd(0)); // seconds
   Wire.write(dsDecToBcd((uint8_t)value.tm_min));
   Wire.write(dsDecToBcd((uint8_t)value.tm_hour));
-  Wire.write((uint8_t)(0x40 | dsDecToBcd((uint8_t)(value.tm_wday + 1))); // day-of-week match
+  Wire.write((uint8_t)(0x40 | dsDecToBcd((uint8_t)(value.tm_wday + 1)))); // day-of-week match
   Wire.endTransmission();
 
   Wire.beginTransmission(0x68);
@@ -2152,7 +2152,15 @@ bool jadwalkanAlarmBerikutnya() {
   nextAlarmEpoch = best;
   alarmRingtoneId = bestTone;
   prefs.putULong64("nxtAl", (uint64_t)nextAlarmEpoch);
-  if (best) rtcProgramAlarm1(best);
+  if (best) {
+    rtcProgramAlarm1(best);
+  } else {
+    Wire.beginTransmission(0x68);
+    Wire.write((uint8_t)0x0E);
+    Wire.write((uint8_t)0x04); // INTCN, alarm interrupts disabled.
+    Wire.endTransmission();
+    rtcClearAlarm1Flag();
+  }
   return best != 0;
 }
 
