@@ -1219,6 +1219,16 @@ bool teksValid(const char *s, size_t minLen, size_t maxLen) {   // ASCII biasa, 
   return true;
 }
 
+bool wifiInputValid(const String &value, size_t minLen, size_t maxLen, bool allowUtf8) {
+  size_t n = value.length();
+  if (n < minLen || n > maxLen) return false;
+  for (size_t i = 0; i < n; i++) {
+    uint8_t c = (uint8_t)value[i];
+    if (c < 32 || c == 127 || (!allowUtf8 && c > 126)) return false;
+  }
+  return true;
+}
+
 void siapkanSsid() {                                  // SSID default Mochi
   if (teksValid(cfg.ssid, 1, 14)) return;
   snprintf(cfg.ssid, sizeof cfg.ssid, "mobo");
@@ -1339,7 +1349,7 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.2-oled-gpx";
+const char VERSI[] = "2.3-home-wifi";
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1569,8 +1579,8 @@ void hWifiRumah() {
   sentuhWifi();
   String ssid = server.arg("ssid");
   String sandi = server.arg("sandi");
-  if (!teksValid(ssid.c_str(), 1, 32)) { galatJson(400, "ssid rumah"); return; }
-  if (!teksValid(sandi.c_str(), 8, 63)) { galatJson(400, "sandi rumah"); return; }
+  if (!wifiInputValid(ssid, 1, 32, true)) { galatJson(400, "ssid rumah"); return; }
+  if (!wifiInputValid(sandi, 8, 63, false)) { galatJson(400, "sandi rumah"); return; }
   snprintf(cfg.rumahSsid, sizeof cfg.rumahSsid, "%s", ssid.c_str());
   snprintf(cfg.rumahSandi, sizeof cfg.rumahSandi, "%s", sandi.c_str());
   prefs.putString("r_ssid", cfg.rumahSsid);
