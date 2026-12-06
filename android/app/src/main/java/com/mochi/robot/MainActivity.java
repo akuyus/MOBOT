@@ -2663,6 +2663,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showCloudRobotStatus(JSONObject cloud) {
+        if (cloud == null) return;
+        boolean online = cloud.optBoolean("online", false);
+        long lastSeen = cloud.optLong("lastSeen", 0L);
+        String seen = lastSeen > 0
+                ? new SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(new Date(lastSeen))
+                : "belum pernah online";
+        runOnUiThread(() -> {
+            robotText.setText(online ? "Terhubung • Mochi melalui Cloud" : "Mochi Cloud • robot belum online");
+            if (deviceSummary != null) deviceSummary.setText("Terakhir terlihat: " + seen);
+            networkHint.setText("Jalur cloud aktif. Perintah dapat dikirim dari luar jaringan rumah.");
+            setStatus(online ? "Koneksi cloud ke Mochi berhasil." : "Cloud terhubung, menunggu Mochi online.");
+        });
+    }
+
     private void testRobotConnection() {
         String host = saveRobotHost();
         hideKeyboard();
@@ -2672,6 +2687,13 @@ public class MainActivity extends Activity {
             try {
                 Network network = findWifiNetworkForHost(host);
                 if (network == null) {
+                    try {
+                        JSONObject cloud = fetchCloudStatus();
+                        if (cloud != null) {
+                            showCloudRobotStatus(cloud);
+                            return;
+                        }
+                    } catch (Exception ignored) { }
                     String details = describeWifiNetworks();
                     runOnUiThread(() -> {
                         robotText.setText("Belum terhubung ke jaringan Mochi");
@@ -2704,20 +2726,16 @@ public class MainActivity extends Activity {
                     setStatus("Koneksi ke Mochi berhasil.");
                 });
             } catch (Exception e) {
+                try {
+                    JSONObject cloud = fetchCloudStatus();
+                    if (cloud != null) {
+                        showCloudRobotStatus(cloud);
+                        return;
+                    }
+                } catch (Exception ignored) { }
                 String details = describeWifiNetworks();
                 runOnUiThread(() -> {
                     robotText.setText("Koneksi gagal");
-                    try {
-                        JSONObject cloud = fetchCloudStatus();
-                        if (cloud != null) {
-                            boolean online = cloud.optBoolean("online", false);
-                            robotText.setText(online ? "Terhubung • Mochi melalui Cloud" : "Mochi Cloud • robot belum online");
-                            if (deviceSummary != null) deviceSummary.setText("Terakhir terlihat: " + cloud.optLong("lastSeen", 0));
-                            networkHint.setText("Jalur cloud aktif. Perintah dapat dikirim dari luar jaringan rumah.");
-                            setStatus(online ? "Koneksi cloud ke Mochi berhasil." : "Cloud terhubung, menunggu Mochi online.");
-                            return;
-                        }
-                    } catch (Exception cloudError) { }
                     if (deviceSummary != null) deviceSummary.setText("Belum ada data langsung dari robot. Periksa hotspot Mochi dan coba lagi.");
                     playSfx(SFX_ERROR);
                     networkHint.setText(connectionHelpText(details));
