@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -47,6 +48,8 @@ public final class Android11MaterialCompatibilityTest {
 
                     FrameLayout root = (FrameLayout) readField(activity, "rootLayout");
                     assertNotNull("The main activity root must be created", root);
+                    assertNotNull("The app must use Material 3 bottom navigation",
+                            findBottomNavigation(root));
                     assertTrue("Material buttons must be present on the initial screen",
                             countMaterialButtons(root) >= 4);
 
@@ -85,6 +88,18 @@ public final class Android11MaterialCompatibilityTest {
                 }
             });
         }
+    }
+
+    private static BottomNavigationView findBottomNavigation(View view) {
+        if (view instanceof BottomNavigationView) return (BottomNavigationView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                BottomNavigationView found = findBottomNavigation(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static int countMaterialButtons(View view) {
