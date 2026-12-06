@@ -115,6 +115,7 @@ bool ntpStarted = false;
 uint32_t tNtpSync = 0, tNtpAttempt = 0;
 String alarmStore = "[]";
 String alarmRingtoneId = "builtin-1";
+String alarmPlayingTone = "builtin-1";
 time_t nextAlarmEpoch = 0;
 bool alarmAktif = false, alarmAudioReady = false, wakeFromTouch = false;
 uint32_t tAlarmStart = 0, tAlarmAudioTick = 0;
@@ -2048,13 +2049,19 @@ bool ds3231WriteTime(time_t epoch) {
   return Wire.endTransmission() == 0;
 }
 
+void rtcClearAlarm1Flag();
+
 void ds3231Begin() {
   pinMode(PIN_RTC_INT, INPUT_PULLUP);
   setenv("TZ", "WIB-7", 1);
   tzset();
   Wire.beginTransmission(0x68);
   rtcReady = Wire.endTransmission() == 0;
-  if (!rtcReady) Serial.println("DS3231 belum terdeteksi; alarm berbasis RTC tidak tersedia.");
+  if (!rtcReady) {
+    Serial.println("DS3231 belum terdeteksi; alarm berbasis RTC tidak tersedia.");
+    return;
+  }
+  rtcClearAlarm1Flag(); // prevent a stale Alarm1 flag from causing a false alarm after reboot.
 }
 
 bool jadwalkanAlarmBerikutnya();
@@ -2202,6 +2209,7 @@ bool simpanAlarmCloud(JsonDocument &incoming) {
 void mulaiAlarmLokal() {
   if (alarmAktif || !rtcReady) return;
   alarmAktif = true;
+  alarmPlayingTone = alarmRingtoneId; // keep the tone for the alarm that just fired
   tAlarmStart = millis();
   tAlarmAudioTick = tAlarmStart;
   alarmAudioPhase = 0.0f;
@@ -2254,11 +2262,11 @@ void loopAlarmAudio(uint32_t now) {
     {784, 1046, 1318, 1046}
   };
   uint8_t preset = 0;
-  if (alarmRingtoneId == "builtin-2") preset = 1;
-  else if (alarmRingtoneId == "builtin-3") preset = 2;
-  else if (alarmRingtoneId == "builtin-4") preset = 3;
-  else if (alarmRingtoneId == "builtin-5") preset = 4;
-  else if (alarmRingtoneId == "builtin-6") preset = 5;
+  if (alarmPlayingTone == "builtin-2") preset = 1;
+  else if (alarmPlayingTone == "builtin-3") preset = 2;
+  else if (alarmPlayingTone == "builtin-4") preset = 3;
+  else if (alarmPlayingTone == "builtin-5") preset = 4;
+  else if (alarmPlayingTone == "builtin-6") preset = 5;
   uint32_t beat = sejak(now, tAlarmStart) % 1040UL;
   uint8_t note = (uint8_t)(beat / 260UL);
   bool rest = (beat % 260UL) >= 205UL;
