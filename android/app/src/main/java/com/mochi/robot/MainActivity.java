@@ -1055,6 +1055,7 @@ public class MainActivity extends Activity {
         eyebrow.setLetterSpacing(0.08f);
         heroCopy.addView(eyebrow);
         TextView greeting = text("Halo, " + getPetName() + ".", 25, activePalette.text, true);
+        petGreeting = greeting;
         greeting.setPadding(0, dp(5), 0, dp(5));
         heroCopy.addView(greeting);
         TextView intro = text("Si kecil siap menemani ekspresi dan petualanganmu.",
