@@ -26,7 +26,26 @@ Koneksi HP pertama kali:
 - Alamat konfigurasi robot: 192.168.4.1.
 - Pilih tetap terhubung meski jaringan Wi-Fi tidak memiliki internet.
 
-Tiga bagian aplikasi:
-1. EKSPRESI — katalog wajah, bar lapar/haus/capek, tombol rawat, sakelar otomatis.
-2. GOOGLE MAPS — membuka Google Maps eksternal pada HP.
-3. MAPS VIA GPX — impor rute GPX dan kirim arah/jarak ke OLED.
+## Langkah flashing
+
+1. Pasang Arduino IDE.
+2. Tambahkan board package `esp32:esp32` melalui Boards Manager.
+3. Pasang library **Adafruit GFX Library** dan **Adafruit SSD1306**.
+4. Dari menu **Rakit** aplikasi, ekspor `MochiRobot_v2.ino` ke penyimpanan HP lalu pindahkan ke komputer, atau ambil file dari folder firmware repositori.
+5. Buka sketch `MochiRobot_v2.ino`, pilih board **ESP32C3 Dev Module** dan port USB yang sesuai.
+6. Compile dahulu. Jika sukses, Upload. Jika board tidak terdeteksi, periksa kabel USB data dan prosedur BOOT sesuai board yang dimiliki.
+7. Setelah restart, sambungkan HP ke hotspot pemulihan Mochi dan lakukan konfigurasi Wi-Fi rumah dari aplikasi.
+
+## Batasan konfigurasi
+
+- Rancangan ini hanya menetapkan ESP32-C3 SuperMini dan satu OLED SSD1306 I²C.
+- GPIO0 dan GPIO1 dipakai untuk SDA/SCL. Jangan memakai ulang pin tersebut untuk modul lain.
+- Belum ada pin tambahan yang disahkan untuk amplifier, speaker, SD card, sensor, motor, atau modul 12 V.
+- Gunakan sumber daya USB yang sesuai untuk board. Jangan hubungkan baterai 12 V langsung ke pin 3V3 atau OLED.
+
+Menu aplikasi:
+1. **Mochi** — ekspresi dan perawatan.
+2. **Maps** — membuka Google Maps eksternal.
+3. **GPX** — impor dan ikuti rute.
+4. **Riwayat** — rekaman perjalanan lokal.
+5. **Rakit** — panduan wiring, checklist, dan ekspor firmware .ino.
