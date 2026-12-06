@@ -86,7 +86,7 @@ ET.parse(icon); check("launcher icon XML parses", True)
 
 check("OLED I2C pins preserved", "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 
-check("four primary app destinations", all(x in main for x in ('button("Beranda"','button("Maps"','button("GPX"','button("Riwayat"')) )
+check("four primary app destinations", all(x in main for x in ("NAV_HOME = 1", "NAV_MAPS = 2", "NAV_GPX = 3", "NAV_HISTORY = 4")) and "new BottomNavigationView(this)" in main and all(x in main for x in ('"Mochi"', '"Maps"', '"GPX"', '"Riwayat"')))
 check("animated welcome intro runs at app launch without startup beeps", "showIntro();" in main and "class IntroOverlay" in main and "speakIntro" not in main)
 check("Mochi walking animation and animated hero mascot", "drawMochi(" in main and "class MochiMascotView" in main and "Halo, aku " in main and "getPetName()" in main)
 check("tab changes and generic clicks are silent", "playThemeSfx(" not in main and "SFX_TAP" not in main and "playThemeSfx(mode)" not in main)
@@ -151,6 +151,14 @@ check("app version updated to 3.1.0", "versionCode 13" in gradle and "versionNam
 check("README documents Mochi Buddy profile and local extras", "Mochi Buddy" in (ROOT / "README.md").read_text(encoding="utf-8") and "Jurnal Mochi" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 check("Material 3 dependency and Android 11 minimum SDK remain compatible", "com.google.android.material:material:1.13.0" in gradle and "minSdk 24" in gradle)
+check("complete app uses Material 3 bottom navigation and adaptive mode headers", "new BottomNavigationView(this)" in main and "addModeHeader(mode)" in main and "setItemActiveIndicatorEnabled(true)" in main)
+check("Material You shape and surface tokens are used by every native screen", "MaterialShapeDrawable" in main and "ShapeAppearanceModel.builder()" in main and "setAllCorners(CornerFamily.ROUNDED" in main and "mochi-section-title" in main)
+check("expression gallery uses accessible tonal chips", "new Chip(this)" in main and "setEnsureMinTouchTargetSize(false)" in main and "setChipBackgroundColor" in main and "playSavedExpression(code)" in main)
+check("all destinations use the shared Material You color scheme", all(x in main for x in ("0xFFD0BCFF", "0xFFEADDF7", "0xFFF7F2FA", "0xFF141218")) and "colorSurfaceContainerLow" in main and "colorOnSurface" in main)
+check("legacy illustrated mode banner is no longer mounted", "modeContainer.addView(new ModeThemeView" not in main and "private void addModeHeader(String mode)" in main)
+check("embedded ESP32 dashboard uses Material You color and shape tokens", "--md-primary:#6750A4" in fw and "--md-primary:#D0BCFF" in fw and "var(--md-surface)" in fw and "var(--radius-xl)" in fw and "prefers-reduced-motion" in fw)
+check("dashboard retains all firmware control bindings after visual refresh", all(x in fw for x in ('data-k="pet"','id="beriMakan"','id="beriMinum"','id="temani"','id="istirahatkan"','id="grid"','id="preset"','id="simpanwifi"','id="reset"')))
+
 check("wallpaper dynamic color is gated to Android 12 and newer", "Build.VERSION.SDK_INT < Build.VERSION_CODES.S" in main and "paletteForModeFallback(mode)" in main)
 check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)
 check("Android 11 emulator test is part of CI", "api-level: 30" in workflow and ":app:connectedDebugAndroidTest" in workflow and (ROOT / "android/app/src/androidTest/java/com/mochi/robot/Android11MaterialCompatibilityTest.java").exists())
