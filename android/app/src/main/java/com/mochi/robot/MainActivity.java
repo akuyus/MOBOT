@@ -141,6 +141,11 @@ public class MainActivity extends Activity {
     private BottomNavigationView bottomNavigation;
     private boolean internalNavSelection = false;
     private MaterialButton expressionTab;
+    private String selectedExpressionCode = "senang";
+    private String selectedExpressionCategory = "Semua";
+    private LinearLayout expressionGridContainer;
+    private TextView selectedExpressionFace;
+    private TextView selectedExpressionName;
     private MaterialButton mapsTab;
     private MaterialButton gpxTab;
     private MaterialButton historyTab;
@@ -1246,71 +1251,235 @@ public class MainActivity extends Activity {
 
 
     private void addExpressionCatalog() {
-        LinearLayout intro = card();
-        intro.addView(sectionTitle("Galeri ekspresi"));
-        intro.addView(text("Pilih reaksi untuk menampilkannya pada OLED. Mochi memiliki 40 ekspresi aktif dan empat perilaku otomatis saat fase istirahat.",
-                13, activePalette.muted, false));
-        MaterialButton random = button("Acak ekspresi", true);
-        LinearLayout.LayoutParams randomLp = matchHeight(dp(50));
-        randomLp.topMargin = dp(14);
-        intro.addView(random, randomLp);
-        random.setOnClickListener(v -> {
-            robotPost("/api/aksi", "a=acak");
-            setStatus("Mochi sedang memilih ekspresi secara acak.");
-        });
-        modeContainer.addView(intro);
+        LinearLayout gallery = card();
+        gallery.addView(sectionTitle("Galeri ekspresi"));
+        gallery.addView(text("Pilih mood untuk ditampilkan pada OLED. Ada 40 ekspresi aktif yang bisa dipanggil kapan saja.",
+                12, activePalette.muted, false));
 
-        addExpressionGroup("Gerakan dan fokus",
-                new String[]{"Celingak", "Berpikir", "Penasaran", "Fokus", "Sinis",
-                        "Melamun", "Ikuti bola", "Kedip cepat", "Putar mata"},
-                new String[]{"celingak", "mikir", "penasaran", "fokus", "sinis",
-                        "melamun", "bola", "kedipcepat", "putarmata"});
-        addExpressionGroup("Mood dan perasaan",
-                new String[]{"Senang", "Terkejut", "Mata hati", "Bintang", "Tertawa",
-                        "Malu", "Gugup", "Marah", "Sedih"},
-                new String[]{"senang", "kaget", "cinta", "bintang", "ketawa",
-                        "malu", "gugup", "marah", "sedih"});
-        addExpressionGroup("Ekspresi lucu",
-                new String[]{"Pusing", "Mata X", "Glitch", "Bersin", "Menguap",
-                        "Petak umpet", "Loading", "Memindai", "Kedip sebelah"},
-                new String[]{"pusing", "mati", "glitch", "bersin", "menguap",
-                        "ngumpet", "loading", "scan", "kedipsebelah"});
-        addExpressionGroup("Mood harian",
-                new String[]{"Bingung", "Curiga", "Mager", "Lapar", "Haus"},
-                new String[]{"bingung", "curiga", "mager", "lapar", "haus"});
-        addExpressionGroup("Emosi dan reaksi",
-                new String[]{"Bangga", "Semangat", "Cemas", "Jengkel", "Panik", "Kurang sehat"},
-                new String[]{"bangga", "semangat", "cemas", "jengkel", "panik", "sakit"});
-        addExpressionGroup("Aksi dinamis",
-                new String[]{"Kedip senyum", "Hiperaktif"},
-                new String[]{"kedipsenyum", "hiper"});
-        addCompanionTools();
-
-        LinearLayout rest = card();
-        rest.addView(sectionTitle("Waktu istirahat"));
-        rest.addView(text("Mochi dapat masuk ke fase mengantuk atau tidur secara manual. Gunakan tombol Bangunkan untuk mengembalikan fase aktif.",
-                13, activePalette.muted, false));
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton sleepy = button("Buat mengantuk", false);
-        MaterialButton dream = button("Mulai tidur", true);
-        row.addView(sleepy, new LinearLayout.LayoutParams(0, dp(50), 1));
-        LinearLayout.LayoutParams dreamLp = new LinearLayout.LayoutParams(0, dp(50), 1);
-        dreamLp.leftMargin = dp(8);
-        row.addView(dream, dreamLp);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        LinearLayout selected = new LinearLayout(this);
+        selected.setGravity(Gravity.CENTER_VERTICAL);
+        selected.setOrientation(LinearLayout.HORIZONTAL);
+        selected.setPadding(dp(12), dp(11), dp(12), dp(11));
+        selected.setBackground(roundRect(activePalette.neutralButton,
+                activePalette.neutralButtonStroke, 20));
+        selectedExpressionFace = text(expressionEmoji(selectedExpressionCode), 27,
+                activePalette.text, true);
+        selectedExpressionFace.setGravity(Gravity.CENTER);
+        selectedExpressionFace.setBackground(roundRect(activePalette.card,
+                activePalette.cardStroke, 15));
+        selected.addView(selectedExpressionFace, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout selectedCopy = new LinearLayout(this);
+        selectedCopy.setOrientation(LinearLayout.VERTICAL);
+        selectedCopy.setPadding(dp(11), 0, 0, 0);
+        selectedCopy.addView(text("DIPILIH", 9, activePalette.accent, true));
+        selectedExpressionName = text(expressionLabel(selectedExpressionCode), 14,
+                activePalette.text, true);
+        LinearLayout.LayoutParams selectedNameLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(12);
-        rest.addView(row, rowLp);
-        sleepy.setOnClickListener(v -> {
-            robotPost("/api/aksi", "a=ngantuk");
-            setStatus("Mochi mulai mengantuk.");
+        selectedNameLp.topMargin = dp(3);
+        selectedCopy.addView(selectedExpressionName, selectedNameLp);
+        selectedCopy.addView(text("Siap dikirim ke robot", 10, activePalette.muted, false));
+        selected.addView(selectedCopy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams selectedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        selectedLp.topMargin = dp(12);
+        gallery.addView(selected, selectedLp);
+
+        MaterialButton random = button("✦  Kejutkan aku", true);
+        LinearLayout.LayoutParams randomLp = matchHeight(dp(48));
+        randomLp.topMargin = dp(11);
+        gallery.addView(random, randomLp);
+        random.setOnClickListener(v -> {
+            ArrayList<String> choices = expressionCodesForCategory(selectedExpressionCategory);
+            if (choices.isEmpty()) return;
+            String code = choices.get(new java.util.Random().nextInt(choices.size()));
+            playSavedExpression(code);
         });
-        dream.setOnClickListener(v -> {
-            robotPost("/api/aksi", "a=tidur");
-            setStatus("Mochi sedang beristirahat.");
-        });
-        modeContainer.addView(rest);
+
+        ChipGroup filters = new ChipGroup(this);
+        filters.setSingleLine(false);
+        filters.setSingleSelection(true);
+        filters.setSelectionRequired(true);
+        filters.setChipSpacingHorizontal(dp(6));
+        filters.setChipSpacingVertical(dp(6));
+        String[] categories = {"Semua", "Gerakan", "Perasaan", "Lucu", "Mood", "Reaksi"};
+        for (String category : categories) {
+            Chip chip = new Chip(this);
+            chip.setText(category);
+            chip.setTextSize(11);
+            chip.setCheckable(true);
+            chip.setClickable(true);
+            chip.setEnsureMinTouchTargetSize(true);
+            chip.setChipMinHeight(dp(42));
+            chip.setChipCornerRadius(dp(21));
+            chip.setChipStrokeWidth(dp(1));
+            chip.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
+            chip.setChipBackgroundColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accent, activePalette.neutralButton}));
+            chip.setTextColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accentOn, activePalette.text}));
+            filters.addView(chip, new ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+            chip.setChecked(category.equals(selectedExpressionCategory));
+            chip.setOnClickListener(v -> {
+                selectedExpressionCategory = category;
+                refreshExpressionGrid();
+            });
+        }
+        LinearLayout.LayoutParams filtersLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        filtersLp.topMargin = dp(10);
+        gallery.addView(filters, filtersLp);
+
+        expressionGridContainer = new LinearLayout(this);
+        expressionGridContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gridLp.topMargin = dp(8);
+        gallery.addView(expressionGridContainer, gridLp);
+        modeContainer.addView(gallery);
+
+        refreshExpressionSelection();
+        refreshExpressionGrid();
+        addCompanionTools();
+    }
+
+    private ArrayList<String> expressionCodesForCategory(String category) {
+        String[] codes = {"celingak","mikir","penasaran","fokus","sinis","melamun","bola",
+                "kedipcepat","putarmata","senang","kaget","cinta","bintang","ketawa","malu",
+                "gugup","marah","sedih","pusing","mati","glitch","bersin","menguap","ngumpet",
+                "loading","scan","kedipsebelah","bingung","curiga","mager","lapar","haus",
+                "bangga","semangat","cemas","jengkel","kedipsenyum","panik","hiper","sakit"};
+        ArrayList<String> result = new ArrayList<>();
+        for (String code : codes) {
+            if ("Semua".equals(category) || category.equals(expressionCategoryForCode(code))) {
+                result.add(code);
+            }
+        }
+        return result;
+    }
+
+    private String expressionCategoryForCode(String code) {
+        switch (code) {
+            case "celingak": case "mikir": case "penasaran": case "fokus":
+            case "sinis": case "melamun": case "bola": case "kedipcepat": case "putarmata":
+                return "Gerakan";
+            case "senang": case "kaget": case "cinta": case "bintang": case "ketawa":
+            case "malu": case "gugup": case "marah": case "sedih":
+                return "Perasaan";
+            case "pusing": case "mati": case "glitch": case "bersin": case "menguap":
+            case "ngumpet": case "loading": case "scan": case "kedipsebelah":
+                return "Lucu";
+            case "bingung": case "curiga": case "mager": case "lapar": case "haus":
+                return "Mood";
+            default:
+                return "Reaksi";
+        }
+    }
+
+    private String expressionEmoji(String code) {
+        switch (code) {
+            case "celingak": return "👀";
+            case "mikir": return "🤔";
+            case "penasaran": return "🧐";
+            case "fokus": return "😠";
+            case "sinis": return "😒";
+            case "melamun": return "💭";
+            case "bola": return "🏀";
+            case "kedipcepat": return "😉";
+            case "putarmata": return "🙄";
+            case "senang": return "😊";
+            case "kaget": return "😲";
+            case "cinta": return "😍";
+            case "bintang": return "🤩";
+            case "ketawa": return "😆";
+            case "malu": return "😳";
+            case "gugup": return "😰";
+            case "marah": return "😡";
+            case "sedih": return "😢";
+            case "pusing": return "🌀";
+            case "mati": return "💀";
+            case "glitch": return "👾";
+            case "bersin": return "🤧";
+            case "menguap": return "🥱";
+            case "ngumpet": return "🙈";
+            case "loading": return "⏳";
+            case "scan": return "🔍";
+            case "kedipsebelah": return "😜";
+            case "bingung": return "😕";
+            case "curiga": return "🤨";
+            case "mager": return "😪";
+            case "lapar": return "🍙";
+            case "haus": return "💧";
+            case "bangga": return "😌";
+            case "semangat": return "🤗";
+            case "cemas": return "😟";
+            case "jengkel": return "😤";
+            case "kedipsenyum": return "😏";
+            case "panik": return "😱";
+            case "hiper": return "⚡";
+            case "sakit": return "🤒";
+            default: return "✨";
+        }
+    }
+
+    private void refreshExpressionSelection() {
+        if (selectedExpressionFace != null) selectedExpressionFace.setText(expressionEmoji(selectedExpressionCode));
+        if (selectedExpressionName != null) selectedExpressionName.setText(expressionLabel(selectedExpressionCode));
+    }
+
+    private void refreshExpressionGrid() {
+        if (expressionGridContainer == null) return;
+        expressionGridContainer.removeAllViews();
+        ArrayList<String> codes = expressionCodesForCategory(selectedExpressionCategory);
+        for (int index = 0; index < codes.size(); index += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(7);
+            for (int column = 0; column < 2; column++) {
+                if (index + column >= codes.size()) {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(58), 1));
+                    continue;
+                }
+                String code = codes.get(index + column);
+                boolean selected = code.equals(selectedExpressionCode);
+                LinearLayout tile = new LinearLayout(this);
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setOrientation(LinearLayout.HORIZONTAL);
+                tile.setPadding(dp(8), dp(7), dp(5), dp(7));
+                tile.setBackground(roundRect(selected ? activePalette.neutralButton : activePalette.innerCard,
+                        selected ? activePalette.accent : activePalette.cardStroke, 17));
+                tile.setMinimumHeight(dp(58));
+                TextView emoji = text(expressionEmoji(code), 21, activePalette.text, true);
+                emoji.setGravity(Gravity.CENTER);
+                tile.addView(emoji, new LinearLayout.LayoutParams(dp(30), dp(34)));
+                TextView label = text(expressionLabel(code), 10, activePalette.text, true);
+                label.setMaxLines(2);
+                label.setPadding(dp(4), 0, 0, 0);
+                tile.addView(label, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                MaterialButton favorite = button(isFavoriteExpression(code) ? "♥" : "♡", false);
+                favorite.setTextSize(15);
+                favorite.setPadding(0, 0, 0, 0);
+                LinearLayout.LayoutParams favoriteLp = new LinearLayout.LayoutParams(dp(34), dp(38));
+                tile.addView(favorite, favoriteLp);
+                favorite.setOnClickListener(v -> {
+                    toggleFavoriteExpression(code);
+                    refreshExpressionGrid();
+                });
+                tile.setOnClickListener(v -> playSavedExpression(code));
+                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                if (column == 1) tileLp.leftMargin = dp(7);
+                row.addView(tile, tileLp);
+            }
+            expressionGridContainer.addView(row, rowLp);
+        }
     }
 
 
@@ -1402,11 +1571,16 @@ public class MainActivity extends Activity {
     }
 
     private void playSavedExpression(String code) {
+        selectedExpressionCode = code;
+        refreshExpressionSelection();
+        refreshExpressionGrid();
         robotPost("/api/main", "k=" + Uri.encode(code));
         recordRecentExpression(code);
         recordCompanionActivity("Ekspresi • " + expressionLabel(code));
         setStatus("Mochi menampilkan " + expressionLabel(code) + ".");
     }
+
+
 
     private void recordRecentExpression(String code) {
         ArrayList<String> values = readCodeList("recent_expressions");
@@ -1517,25 +1691,6 @@ public class MainActivity extends Activity {
     }
 
     private void addCompanionTools() {
-        LinearLayout favorites = card();
-        favorites.addView(sectionTitle("Favorit Mochi"));
-        favorites.addView(text("Ekspresi yang kamu simpan untuk dipanggil kembali.", 12,
-                activePalette.muted, false));
-        favoriteButtonsContainer = new LinearLayout(this);
-        favoriteButtonsContainer.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        favLp.topMargin = dp(10);
-        favorites.addView(favoriteButtonsContainer, favLp);
-        modeContainer.addView(favorites);
-
-        LinearLayout recent = card();
-        recent.addView(sectionTitle("Baru dimainkan"));
-        recentButtonsContainer = new LinearLayout(this);
-        recentButtonsContainer.setOrientation(LinearLayout.VERTICAL);
-        recent.addView(recentButtonsContainer);
-        modeContainer.addView(recent);
-
         LinearLayout timer = card();
         timer.addView(sectionTitle("Timer istirahat"));
         timer.addView(text("Atur jeda singkat untuk mengingatkanmu mengistirahatkan Mochi.",
@@ -1610,7 +1765,7 @@ public class MainActivity extends Activity {
                     toast("Jurnal dihapus.");
                 }).show());
         modeContainer.addView(journal);
-        refreshExpressionShortcuts();
+        refreshJournalSummary();
     }
 
 
