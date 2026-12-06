@@ -35,6 +35,10 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
+## MOBOT v4 — Alarm, Touch, Music, dan Power
+
+Rancangan tambahan disiapkan pada branch fitur. Baca [spesifikasi fitur v4](docs/MOBOT_V4_FEATURE_SPEC.md), [panduan wiring pemula](docs/MOBOT_V4_WIRING_BEGINNER.md), dan [BOM hardware](docs/MOBOT_V4_HARDWARE_BOM.md). Fitur baru ini masih memerlukan implementasi firmware dan aplikasi Android/Cloud serta validasi hardware; dokumen tersebut bukan klaim bahwa modul sudah aktif pada robot.
+
 ## Wiring OLED
 
 | OLED SSD1306 | ESP32-C3 SuperMini |
