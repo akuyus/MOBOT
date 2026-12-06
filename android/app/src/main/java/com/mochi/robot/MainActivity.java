@@ -2286,6 +2286,18 @@ public class MainActivity extends Activity {
                 12, activePalette.muted, false));
         modeContainer.addView(wiring);
 
+        LinearLayout powerPath = card();
+        powerPath.addView(sectionTitle("Catu daya baterai · BQ24074 Power-Path"));
+        powerPath.addView(text("Panduan tahap awal untuk rencana baterai tunggal Li-ion/LiPo 3,7 V 1200 mAh dengan USB-C. Modul charger belum dipilih atau diperiksa secara fisik, jadi bagian ini adalah diagram konsep—BUKAN instruksi menyambungkan kabel.", 13, activePalette.muted, false));
+        addWire(powerPath, "USB-C 5 V", "Masuk ke input USB-C modul BQ24074 yang memang mendukung USB-C");
+        addWire(powerPath, "BAT / BATT", "Ke terminal baterai sesuai label dan skema modul");
+        addWire(powerPath, "OUT / SYS", "Ke input regulator 3,3 V; bukan langsung ke pin 3V3 ESP32");
+        addWire(powerPath, "Regulator 3,3 V", "Ke rel daya ESP32-C3 dan OLED setelah kapasitas arus diverifikasi");
+        powerPath.addView(text("Mengapa perlu regulator? Keluaran SYS/OUT BQ24074 dapat mencapai sekitar 4,4 V saat USB terpasang. ESP32-C3 dan OLED pada rancangan ini menggunakan rel 3,3 V.", 12, activePalette.accent, true));
+        powerPath.addView(text("JANGAN sambungkan baterai atau OUT/SYS langsung ke pin 3V3. Jangan gunakan TP4056 biasa sebagai pengganti power-path. Jangan melepas proteksi baterai. Jangan menebak pin BAT, OUT, GND, TS, atau jumper arus berdasarkan posisi fisik.", 12, CORAL, true));
+        powerPath.addView(text("Sebelum wiring final: cocokkan foto sisi atas dan bawah modul, label terminal, skema produsen, pengaturan arus pengisian, rangkaian TS/NTC, serta kabel baterai berproteksi. Uji tegangan dengan multimeter sebelum ESP32 dipasang.", 12, activePalette.muted, false));
+        modeContainer.addView(powerPath);
+
         LinearLayout safety = card();
         safety.addView(sectionTitle("Pemeriksaan perakitan"));
         String[] checks = {
