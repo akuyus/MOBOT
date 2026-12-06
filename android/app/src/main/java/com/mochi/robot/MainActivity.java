@@ -2258,7 +2258,6 @@ public class MainActivity extends Activity {
     }
 
     private void showAssemblyMode() {
-        addModeHeader("assembly");
         LinearLayout intro = card();
         intro.addView(sectionTitle("Rakit Mochi · ESP32-C3"));
         intro.addView(text("Panduan offline untuk merakit satu ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Ikuti urutan pemeriksaan sebelum menyambungkan daya.",
