@@ -2540,7 +2540,6 @@ public class MainActivity extends Activity {
 
     private void handleMochiTouchGesture(int gesture, boolean music) {
         if (gesture == 1) {
-            recordCompanionActivity("Mochi merasakan sentuhan");
             toast("Mochi merasakan elusanmu 💚");
         } else if (music && gesture == 2) {
             sendMediaNext();
