@@ -162,7 +162,7 @@ check("local favorite expressions are persisted", '"favorite_expressions"' in ma
 check("recent expressions are persisted and replayable", '"recent_expressions"' in main and "recordRecentExpression" in main and "playSavedExpression" in main)
 check("local activity journal is capped and clearable", '"companion_journal"' in main and "while (entries.size() > 12)" in main and "Hapus jurnal" in main)
 check("local rest timer supports 5 10 and 15 minutes", "int[] options = {5, 10, 15}" in main and "startRestTimer(int minutes)" in main and "stopRestTimer()" in main)
-check("app version updated to 3.2.0", "versionCode 14" in gradle and "versionName '3.2.0'" in gradle)
+check("app version updated to 3.3.0", "versionCode 15" in gradle and "versionName '3.3.0'" in gradle)
 check("README documents Mochi Buddy profile and local extras", "Mochi Buddy" in (ROOT / "README.md").read_text(encoding="utf-8") and "Jurnal Mochi" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 check("Material 3 dependency and Android 11 minimum SDK remain compatible", "com.google.android.material:material:1.13.0" in gradle and "minSdk 24" in gradle)
