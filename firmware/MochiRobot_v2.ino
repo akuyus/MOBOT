@@ -1694,8 +1694,10 @@ void hCloudPair() {
     galatJson(502, "respons pairing cloud tidak valid");
     return;
   }
+  portENTER_CRITICAL(&cloudMux);
   snprintf(cloudToken, sizeof cloudToken, "%s", token.c_str());
   snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", deviceId.c_str());
+  portEXIT_CRITICAL(&cloudMux);
   prefs.putString("cl_tok", cloudToken);
   prefs.putString("cl_id", cloudDeviceId);
   char out[180];
@@ -1937,7 +1939,7 @@ void cloudKirimStatus(const char *token, const char *deviceId) {
 }
 
 void cloudWorker(void *parameter) {
-  uint32_t lastStatus = 0;
+  uint32_t lastStatus = millis() - 30000UL;
   for (;;) {
     char token[65] = "";
     char deviceId[67] = "";
