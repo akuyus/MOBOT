@@ -38,6 +38,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <time.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -104,7 +105,11 @@ const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
 const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
 
 const int PIN_TTP223 = 3;   // TTP223 active-high
+const int PIN_RTC_INT = 4;  // DS3231 INT/SQW (active LOW)
 const uint32_t WAKTU_KETUK_MS = 420;
+bool rtcReady = false;
+bool ntpStarted = false;
+uint32_t tNtpSync = 0;
 bool musikCompanion = false;
 bool sentuhRaw = false, sentuhStabil = false;
 uint32_t tSentuhRaw = 0, tSentuhTerakhir = 0;
@@ -1979,7 +1984,85 @@ void cekSerial(uint32_t now) {
   if (angka >= 0 && sejak(now, tAngka) > 400) { interaksi(); antrikanEfek(angka); angka = -1; }   // tanpa Enter pun jalan
 }
 
-void cekSentuh(uint32_t now) {
+uint8_t dsBcdToDec(uint8_t value) {
+  return (uint8_t)(((value >> 4) * 10) + (value & 0x0F));
+}
+
+uint8_t dsDecToBcd(uint8_t value) {
+  return (uint8_t)(((value / 10) << 4) | (value % 10));
+}
+
+bool ds3231ReadTime(time_t &epoch) {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x00);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom((uint8_t)0x68, (uint8_t)7) != 7) return false;
+  uint8_t raw[7];
+  for (uint8_t i = 0; i < 7; i++) raw[i] = (uint8_t)Wire.read();
+
+  struct tm value = {};
+  value.tm_sec = dsBcdToDec(raw[0] & 0x7F);
+  value.tm_min = dsBcdToDec(raw[1] & 0x7F);
+  if (raw[2] & 0x40) {
+    uint8_t hour12 = dsBcdToDec(raw[2] & 0x1F);
+    value.tm_hour = (uint8_t)(hour12 % 12) + ((raw[2] & 0x20) ? 12 : 0);
+  } else {
+    value.tm_hour = dsBcdToDec(raw[2] & 0x3F);
+  }
+  value.tm_wday = (int)dsBcdToDec(raw[3] & 0x07) - 1;
+  value.tm_mday = dsBcdToDec(raw[4] & 0x3F);
+  value.tm_mon = (int)dsBcdToDec(raw[5] & 0x1F) - 1;
+  value.tm_year = (int)dsBcdToDec(raw[6]) + 100;
+  value.tm_isdst = -1;
+  if (value.tm_sec > 59 || value.tm_min > 59 || value.tm_hour > 23 ||
+      value.tm_mon < 0 || value.tm_mon > 11 || value.tm_mday < 1 || value.tm_mday > 31) return false;
+  epoch = mktime(&value);
+  return epoch > 1700000000;
+}
+
+bool ds3231WriteTime(time_t epoch) {
+  struct tm value;
+  localtime_r(&epoch, &value);
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x00);
+  Wire.write(dsDecToBcd((uint8_t)value.tm_sec));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_min));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_hour));
+  Wire.write(dsDecToBcd((uint8_t)(value.tm_wday + 1)));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_mday));
+  Wire.write(dsDecToBcd((uint8_t)(value.tm_mon + 1)));
+  Wire.write(dsDecToBcd((uint8_t)((value.tm_year + 1900) % 100)));
+  return Wire.endTransmission() == 0;
+}
+
+void ds3231Begin() {
+  pinMode(PIN_RTC_INT, INPUT_PULLUP);
+  setenv("TZ", "WIB-7", 1);
+  tzset();
+  Wire.beginTransmission(0x68);
+  rtcReady = Wire.endTransmission() == 0;
+  if (!rtcReady) Serial.println("DS3231 belum terdeteksi; alarm berbasis RTC tidak tersedia.");
+}
+
+void ds3231SyncNtp(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!ntpStarted) {
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    ntpStarted = true;
+    tNtpSync = 0;
+  }
+  if (tNtpSync && sejak(now, tNtpSync) < 21600000UL) return;
+  struct tm ntp;
+  if (!getLocalTime(&ntp, 100)) return;
+  time_t epoch = time(nullptr);
+  if (epoch <= 1700000000) return;
+  if (rtcReady && ds3231WriteTime(epoch)) {
+    tNtpSync = now;
+    Serial.println("Jam DS3231 disinkronkan dari NTP.");
+  }
+}
+
+void cekSentuh(uint32_t now) {void cekSentuh(uint32_t now) {
   bool raw = digitalRead(PIN_TTP223) == HIGH;
   if (raw != sentuhRaw) {
     sentuhRaw = raw;
@@ -2022,6 +2105,7 @@ void setup() {
   muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(400000);
+  ds3231Begin();
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
   randomSeed(esp_random());
@@ -2063,6 +2147,7 @@ void loop() {
   cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
+  ds3231SyncNtp(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
