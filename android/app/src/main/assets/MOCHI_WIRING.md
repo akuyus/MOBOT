@@ -26,6 +26,37 @@ Koneksi HP pertama kali:
 - Alamat konfigurasi robot: 192.168.4.1.
 - Pilih tetap terhubung meski jaringan Wi-Fi tidak memiliki internet.
 
+## Rencana catu daya baterai — BQ24074 USB-C Power-Path
+
+Status: **konsep awal; jangan dirakit dahulu**. Modul charger belum dipilih dan terminal modul belum diverifikasi dari foto serta skema produsennya.
+
+Target sistem:
+- Satu baterai Li-ion/LiPo 1S, 3,7 V nominal, 1200 mAh, dengan proteksi bawaan.
+- USB-C 5 V ke modul charger BQ24074 yang secara eksplisit mendukung input USB-C.
+- Terminal BAT/BATT modul menuju baterai sesuai skema produsen.
+- Terminal OUT/SYS menuju regulator 3,3 V yang sesuai.
+- Keluaran regulator 3,3 V menjadi rel daya ESP32-C3 dan OLED.
+
+**Peringatan keselamatan:**
+- OUT/SYS BQ24074 dapat mencapai sekitar 4,4 V; jangan sambungkan langsung ke pin 3V3 ESP32-C3 atau OLED.
+- Jangan sambungkan baterai langsung ke pin 3V3.
+- Jangan mengganti BQ24074 power-path dengan TP4056 biasa untuk kebutuhan charge-and-play.
+- Pertahankan proteksi bawaan baterai. Jangan menghubungkan terminal sel mentah atau melewati rangkaian proteksi.
+- Jangan menebak terminal BAT, OUT, GND, TS/NTC, atau jumper arus dari bentuk/pinout modul lain.
+- Arus pengisian belum ditetapkan. Cocokkan dengan lembar data baterai dan konfigurasi modul; jangan menganggap default modul aman.
+- Rangkaian TS/NTC harus mengikuti skema produsen modul; jangan dibiarkan mengambang atau diberi resistor tebakan.
+- Sebelum memasang ESP32, ukur polaritas dan tegangan keluaran dengan multimeter. Hentikan bila modul, baterai, atau kabel menjadi panas, menggembung, berbau, atau rusak.
+
+## Urutan verifikasi sebelum wiring final
+
+1. Beli/pilih modul USB-C BQ24074 dengan skema produsen yang dapat diakses.
+2. Foto sisi atas dan bawah modul dengan tulisan terminal terbaca.
+3. Cocokkan semua terminal dan jumper dengan skema tepat dari produsen.
+4. Verifikasi apakah kabel baterai merah/hitam berasal dari keluaran proteksi baterai.
+5. Tentukan regulator 3,3 V berdasarkan rentang input, arus puncak ESP32, OLED, dan periferal yang benar-benar digunakan.
+6. Uji input USB-C, keluaran SYS, pengisian baterai, dan perpindahan sumber tanpa ESP32 terpasang.
+7. Baru buat diagram kabel final berdasarkan modul fisik yang sudah diverifikasi.
+
 ## Langkah flashing
 
 1. Pasang Arduino IDE.
