@@ -2368,6 +2368,7 @@ void setup() {
   for (int i = 0; i < P_JUMLAH; i++) { cur[i] = NILAI_DASAR[i]; tgt[i] = cur[i]; kk[i] = K_DASAR[i]; }
   cur[P_BL] = cur[P_BR] = 0;                          // baru menyala: mata membuka pelan
   tMasukFase = now; tAktif = now;
+  if (modeDaya == 2 && !wakeFromTouch) fase = F_TIDUR;
   tTambahLapar = tTambahHaus = tTambahCapek = tSimpanKebutuhan = now;
   tKedip = now + rnd(1500, 3000); tLirik = now + 800; tGetar = now + 500;
   jadwalAksi(now);
