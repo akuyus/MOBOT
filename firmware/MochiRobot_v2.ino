@@ -1213,6 +1213,11 @@ void cekFase(uint32_t now) {
 Preferences prefs;
 char cloudToken[65] = "";
 char cloudDeviceId[67] = "";
+portMUX_TYPE cloudMux = portMUX_INITIALIZER_UNLOCKED;
+struct CloudCommandMessage { char id[25]; char route[24]; char body[720]; };
+struct CloudAckMessage { char id[25]; bool ok; };
+QueueHandle_t cloudCommandQueue = nullptr;
+QueueHandle_t cloudAckQueue = nullptr;
 const char CLOUD_API_BASE[] = "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
 const char AMAZON_ROOT_CA1[] PROGMEM = R"PEM(
 -----BEGIN CERTIFICATE-----
@@ -1227,7 +1232,7 @@ IFAGbHrQgLKm+a/sRxmPUDgH3KKHOVj4utWp+UhnMJbulHheb4mjUcAwhmahRWa6
 VOujw5H5SNz/0egwLX0tdHA114gk957EWW67c4cX8jJGKLhD+rcdqsq08p8kDi1L
 93FcXmn/6pUCyziKrlA4b9v7LWIbxcceVOF34GfID5yHI9Y/QCB/IIDEgEw+OyQm
 jgSubJrIqg0CAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMC
-A YYwHQYDVR0OBBYEFIQYzIU07LwMlJQuCFmcx7IQTgoIMA0GCSqGSIb3DQEBCwUA
+AYYwHQYDVR0OBBYEFIQYzIU07LwMlJQuCFmcx7IQTgoIMA0GCSqGSIb3DQEBCwUA
 A4IBAQCY8jdaQZChGsV2USggNiMOruYou6r4lK5IpDB/G/wkjUu0yKGX9rbxenDI
 U5PMCCjjmCXPI6T53iHTfIUJrU6adTrCC2qJeHZERxhlbI1Bjjt/msv0tadQ1wUs
 N+gDS63pYaACbvXy8MWy7Vu33PqUXHeeE6V/Uq2V8viTO96LXFvKWlJbYK8U90vv
@@ -1625,13 +1630,13 @@ void hWifiRumah() {
 }
 
 String jsonStringValue(const String &json, const char *key) {
-  String marker = String("\\\"") + key + "\\\"";
+  String marker = String("\"") + key + "\"";
   int p = json.indexOf(marker);
   if (p < 0) return "";
   p = json.indexOf(':', p + marker.length());
   if (p < 0) return "";
   p++;
-  while (p < (int)json.length() && (json[p] == ' ' || json[p] == '\\n')) p++;
+  while (p < (int)json.length() && (json[p] == ' ' || json[p] == '\n')) p++;
   if (p >= (int)json.length() || json[p] != '"') return "";
   p++;
   String out;
@@ -1639,7 +1644,7 @@ String jsonStringValue(const String &json, const char *key) {
   for (; p < (int)json.length(); p++) {
     char c = json[p];
     if (escape) { out += c; escape = false; }
-    else if (c == '\\\\') escape = true;
+    else if (c == '\\') escape = true;
     else if (c == '"') break;
     else out += c;
   }
@@ -1665,7 +1670,7 @@ void hCloudPair() {
   http.setTimeout(5000);
   http.addHeader("Content-Type", "application/json");
   String mac = WiFi.macAddress();
-  String payload = "{\\\"code\\\":\\\"" + code + "\\\",\\\"mac\\\":\\\"" + mac + "\\\",\\\"name\\\":\\\"Mochi\\\"}";
+  String payload = "{\"code\":\"" + code + "\",\"mac\":\"" + mac + "\",\"name\":\"Mochi\"}";
   int status = http.POST(payload);
   String response = http.getString();
   http.end();
@@ -1684,14 +1689,14 @@ void hCloudPair() {
   prefs.putString("cl_tok", cloudToken);
   prefs.putString("cl_id", cloudDeviceId);
   char out[180];
-  snprintf(out, sizeof out, "{\\\"ok\\\":true,\\\"deviceId\\\":\\\"%s\\\",\\\"token\\\":\\\"%s\\\"}", cloudDeviceId, cloudToken);
+  snprintf(out, sizeof out, "{\"ok\":true,\"deviceId\":\"%s\",\"token\":\"%s\"}", cloudDeviceId, cloudToken);
   kirimJson(out);
 }
 
 void hCloudStatus() {
   sentuhWifi();
   char out[120];
-  snprintf(out, sizeof out, "{\\\"paired\\\":%d,\\\"wifiHome\\\":%d,\\\"deviceId\\\":\\\"%s\\\"}",
+  snprintf(out, sizeof out, "{\"paired\":%d,\"wifiHome\":%d,\"deviceId\":\"%s\"}",
       cloudToken[0] ? 1 : 0, WiFi.status() == WL_CONNECTED ? 1 : 0, cloudDeviceId);
   kirimJson(out);
 }
@@ -1805,6 +1810,169 @@ void loopWifi(uint32_t now) {
     if (a == 1) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
     else if (a == 2) { wifiMati(); wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }
     else if (a == 3) resetPabrik();
+  }
+}
+
+
+String cloudFormValue(const String &form, const char *key) {
+  String marker = String(key) + "=";
+  int p = form.indexOf(marker);
+  if (p < 0) return "";
+  p += marker.length();
+  int end = form.indexOf('&', p);
+  String raw = end < 0 ? form.substring(p) : form.substring(p, end);
+  String decoded;
+  for (int i = 0; i < (int)raw.length(); i++) {
+    char c = raw[i];
+    if (c == '+') decoded += ' ';
+    else if (c == '%' && i + 2 < (int)raw.length()) {
+      char hex[3] = { raw[i + 1], raw[i + 2], 0 };
+      decoded += (char)strtol(hex, nullptr, 16);
+      i += 2;
+    } else decoded += c;
+  }
+  return decoded;
+}
+
+bool jalankanCloudCommand(const String &route, const String &form) {
+  if (route == "/api/main") {
+    String kode = cloudFormValue(form, "k");
+    int i = kode.length() ? cariEfek(kode.c_str()) : (int)cloudFormValue(form, "i").toInt();
+    if (i < 0 || i >= JUMLAH_EFEK || EFEK[i].kat == K_TIDUR) return false;
+    perintahMain(i);
+    return true;
+  }
+  if (route == "/api/aksi") {
+    String aksi = cloudFormValue(form, "a");
+    if (aksi == "acak") perintahMain(acakEfekBebas());
+    else if (aksi == "bangun") {
+      bool aktif = (fase == F_AKTIF);
+      interaksi();
+      if (aktif) perintahMain(idxKaget);
+    } else if (aksi == "ngantuk") { interaksi(); masukFase(F_NGANTUK); }
+    else if (aksi == "tidur") { interaksi(); masukFase(F_TIDUR); }
+    else return false;
+    return true;
+  }
+  if (route == "/api/rawat") {
+    if (!cfg.petAktif) return false;
+    String aksi = cloudFormValue(form, "a");
+    if (aksi != "makan" && aksi != "minum" && aksi != "temani" && aksi != "istirahat") return false;
+    interaksi();
+    if (aksi == "makan") {
+      kebutuhanLapar = (uint8_t)max(0, (int)kebutuhanLapar - 70);
+      const char *reaksi[] = {"senang", "ketawa", "bangga"};
+      mulaiEfekSegera(undiReaksi(reaksi, 3));
+    } else if (aksi == "minum") {
+      kebutuhanHaus = (uint8_t)max(0, (int)kebutuhanHaus - 70);
+      const char *reaksi[] = {"senang", "semangat", "kedipsenyum"};
+      mulaiEfekSegera(undiReaksi(reaksi, 3));
+    } else if (aksi == "temani") {
+      const char *reaksi[] = {"ketawa", "senang", "bintang", "hiper"};
+      mulaiEfekSegera(undiReaksi(reaksi, 4));
+    } else masukFase(F_TIDUR);
+    kebutuhanKotor = true;
+    simpanKebutuhan();
+    return true;
+  }
+  if (route == "/api/gpx") {
+    String state = cloudFormValue(form, "state");
+    if (state == "stopped" || state == "completed") {
+      gpxAktif = false; gpxJarak = 0; gpxTitik = 0; gpxTotal = 0;
+      snprintf(gpxArah, sizeof(gpxArah), "N");
+    } else {
+      gpxAktif = true;
+      String arah = cloudFormValue(form, "direction");
+      if (arah.length()) salinTeksAscii(gpxArah, sizeof(gpxArah), arah);
+      gpxJarak = (uint16_t)klemInt(cloudFormValue(form, "distance").toInt(), 0, 65535);
+      gpxTitik = (uint16_t)klemInt(cloudFormValue(form, "point").toInt(), 0, 65535);
+      gpxTotal = (uint16_t)klemInt(cloudFormValue(form, "total").toInt(), 0, 65535);
+    }
+    hashLayar = 0;
+    return true;
+  }
+  return false;
+}
+
+void cloudKirimAck(const char *token, const char *deviceId, const CloudAckMessage &ack) {
+  WiFiClientSecure tls;
+  tls.setCACert(AMAZON_ROOT_CA1);
+  HTTPClient http;
+  String url = String(CLOUD_API_BASE) + "/api/device/ack/" + deviceId;
+  if (!http.begin(tls, url)) return;
+  http.setConnectTimeout(3000);
+  http.setTimeout(3000);
+  http.addHeader("Authorization", String("Bearer ") + token);
+  http.addHeader("Content-Type", "application/json");
+  String payload = String("{\"commandId\":\"") + ack.id + "\",\"ok\":" + (ack.ok ? "true" : "false") + "}";
+  http.POST(payload);
+  http.end();
+}
+
+void cloudKirimStatus(const char *token, const char *deviceId) {
+  WiFiClientSecure tls;
+  tls.setCACert(AMAZON_ROOT_CA1);
+  HTTPClient http;
+  String url = String(CLOUD_API_BASE) + "/api/device/status/" + deviceId;
+  if (!http.begin(tls, url)) return;
+  http.setConnectTimeout(3000);
+  http.setTimeout(3000);
+  http.addHeader("Authorization", String("Bearer ") + token);
+  http.addHeader("Content-Type", "application/json");
+  String ip = WiFi.localIP().toString();
+  String payload = String("{\"status\":{\"version\":\"") + VERSI
+      + "\",\"wifiConnected\":true,\"wifiIp\":\"" + ip + "\"}}";
+  http.POST(payload);
+  http.end();
+}
+
+void cloudWorker(void *parameter) {
+  uint32_t lastStatus = 0;
+  for (;;) {
+    char token[65] = "";
+    char deviceId[67] = "";
+    portENTER_CRITICAL(&cloudMux);
+    strlcpy(token, cloudToken, sizeof token);
+    strlcpy(deviceId, cloudDeviceId, sizeof deviceId);
+    portEXIT_CRITICAL(&cloudMux);
+
+    if (token[0] && deviceId[0] && WiFi.status() == WL_CONNECTED) {
+      WiFiClientSecure tls;
+      tls.setCACert(AMAZON_ROOT_CA1);
+      HTTPClient http;
+      String url = String(CLOUD_API_BASE) + "/api/device/command/" + deviceId;
+      if (http.begin(tls, url)) {
+        http.setConnectTimeout(3000);
+        http.setTimeout(3000);
+        http.addHeader("Authorization", String("Bearer ") + token);
+        int code = http.GET();
+        String response = code == 200 ? http.getString() : "";
+        http.end();
+        if (code == 200) {
+          String commandId = jsonStringValue(response, "commandId");
+          String route = jsonStringValue(response, "route");
+          String body = jsonStringValue(response, "body");
+          if (commandId.length() && route.length() && body.length() < 720) {
+            CloudCommandMessage command = {};
+            strlcpy(command.id, commandId.c_str(), sizeof command.id);
+            strlcpy(command.route, route.c_str(), sizeof command.route);
+            strlcpy(command.body, body.c_str(), sizeof command.body);
+            if (xQueueSend(cloudCommandQueue, &command, 0) == pdTRUE) {
+              CloudAckMessage ack = {};
+              if (xQueueReceive(cloudAckQueue, &ack, pdMS_TO_TICKS(15000)) == pdTRUE) {
+                cloudKirimAck(token, deviceId, ack);
+              }
+            }
+          }
+        }
+      }
+      uint32_t now = millis();
+      if (now - lastStatus >= 30000UL) {
+        cloudKirimStatus(token, deviceId);
+        lastStatus = now;
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(5000));
   }
 }
 
@@ -1926,6 +2094,11 @@ void setup() {
   sapaLayar();
   aturKecerahan(cfg.kecerahan);
   siapkanRute();
+  cloudCommandQueue = xQueueCreate(1, sizeof(CloudCommandMessage));
+  cloudAckQueue = xQueueCreate(1, sizeof(CloudAckMessage));
+  if (cloudCommandQueue && cloudAckQueue) {
+    xTaskCreate(cloudWorker, "mochiCloud", 8192, nullptr, 1, nullptr);
+  }
 
   kini = millis();
   uint32_t now = kini;
@@ -1951,6 +2124,19 @@ void loop() {
   cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
+  CloudCommandMessage cloudCommand = {};
+  if (cloudCommandQueue && xQueueReceive(cloudCommandQueue, &cloudCommand, 0) == pdTRUE) {
+    String lastId = prefs.getString("cl_last", "");
+    bool ok = (lastId == cloudCommand.id);
+    if (!ok) {
+      ok = jalankanCloudCommand(String(cloudCommand.route), String(cloudCommand.body));
+      if (ok) prefs.putString("cl_last", cloudCommand.id);
+    }
+    CloudAckMessage ack = {};
+    strlcpy(ack.id, cloudCommand.id, sizeof ack.id);
+    ack.ok = ok;
+    if (cloudAckQueue) xQueueSend(cloudAckQueue, &ack, 0);
+  }
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
