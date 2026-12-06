@@ -179,16 +179,16 @@ public class MainActivity extends Activity {
                 materialColor(com.google.android.material.R.attr.colorOutlineVariant, fallback.cardStroke),
                 materialColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback.muted),
                 materialColor(com.google.android.material.R.attr.colorOnSurface, fallback.text),
-                materialColor(androidx.appcompat.R.attr.colorPrimary, fallback.accent),
-                materialColor(com.google.android.material.R.attr.colorOnPrimary, fallback.accentOn),
+                fallback.accent,
+                fallback.accentOn,
                 materialColor(com.google.android.material.R.attr.colorSurfaceContainer, fallback.innerCard),
                 materialColor(com.google.android.material.R.attr.colorSurfaceContainerHighest, fallback.input),
                 materialColor(com.google.android.material.R.attr.colorOutline, fallback.inputStroke),
-                materialColor(com.google.android.material.R.attr.colorSecondaryContainer, fallback.neutralButton),
-                materialColor(com.google.android.material.R.attr.colorSecondaryContainer, fallback.neutralButtonStroke),
+                fallback.neutralButton,
+                fallback.neutralButtonStroke,
                 materialColor(com.google.android.material.R.attr.colorSurface, fallback.statusBar),
-                materialColor(com.google.android.material.R.attr.colorTertiary, fallback.routeStart),
-                materialColor(com.google.android.material.R.attr.colorTertiaryContainer, fallback.routeEnd));
+                fallback.routeStart,
+                fallback.routeEnd);
     }
 
     private boolean shouldUseWallpaperPalette() {
@@ -204,17 +204,42 @@ public class MainActivity extends Activity {
     }
 
     private ModePalette paletteForModeFallback(String mode) {
-        // Material 3 tonal palette for Android 7–11, where wallpaper colors are unavailable.
-        if (lightMode) {
-            return new ModePalette(
-                    0xFFF7F2FA, 0xFFFFFBFF, 0xFFE7E0EB, 0xFF625B66, 0xFF211A24,
-                    0xFF70558F, 0xFFFFFFFF, 0xFFF0EAF5, 0xFFF4EFF7, 0xFF79717F,
-                    0xFFEADDF7, 0xFFEADFF2, 0xFFF7F2FA, 0xFF386A20, 0xFF7D5260);
+        // Brand-protected Material 3 schemes, mirrored from design-system/tokens.json.
+        boolean dark = !lightMode;
+        if ("navigation".equals(mode)) {
+            return dark
+                    ? new ModePalette(0xFF0E1A27,0xFF182A3B,0xFF30485A,0xFFB7C9D5,0xFFE0EDF5,
+                        0xFF83DDF2,0xFF003640,0xFF20394C,0xFF20394C,0xFF527080,
+                        0xFF164B59,0xFF164B59,0xFF0E1A27,0xFF83DDF2,0xFF164B59)
+                    : new ModePalette(0xFFF1F8FB,0xFFFFFFFF,0xFFD5E5EA,0xFF52656D,0xFF172A31,
+                        0xFF087F9C,0xFFFFFFFF,0xFFDDEEF4,0xFFE7F2F5,0xFF71868E,
+                        0xFFBDEFFC,0xFFBDEFFC,0xFFF1F8FB,0xFF087F9C,0xFFBDEFFC);
         }
-        return new ModePalette(
-                0xFF141218, 0xFF211F26, 0xFF49454F, 0xFFCAC4D0, 0xFFE6E0E9,
-                0xFFD0BCFF, 0xFF381E72, 0xFF2B2930, 0xFF36343B, 0xFF938F99,
-                0xFF4A4458, 0xFF4A4458, 0xFF141218, 0xFFB1D18A, 0xFFE8B9C7);
+        if ("gpx".equals(mode)) {
+            return dark
+                    ? new ModePalette(0xFF102117,0xFF1B3024,0xFF354D3B,0xFFBFCFBA,0xFFE1EBDD,
+                        0xFFB1DC91,0xFF1F3812,0xFF243B2A,0xFF293F2F,0xFF71856F,
+                        0xFF304C27,0xFF304C27,0xFF102117,0xFFB1DC91,0xFF304C27)
+                    : new ModePalette(0xFFF3F8EF,0xFFFFFFFF,0xFFDCE8D4,0xFF596B52,0xFF1C2B19,
+                        0xFF477C36,0xFFFFFFFF,0xFFE4F0DC,0xFFEDF4E8,0xFF75866D,
+                        0xFFD9EFCB,0xFFD9EFCB,0xFFF3F8EF,0xFF477C36,0xFFD9EFCB);
+        }
+        if ("history".equals(mode)) {
+            return dark
+                    ? new ModePalette(0xFF251A12,0xFF35251B,0xFF594331,0xFFD4BFA8,0xFFF0E0CE,
+                        0xFFFFD18A,0xFF402600,0xFF423021,0xFF4B3727,0xFF987C60,
+                        0xFF62472C,0xFF62472C,0xFF251A12,0xFFFFD18A,0xFF62472C)
+                    : new ModePalette(0xFFFFF8EF,0xFFFFFFFF,0xFFEADBC8,0xFF75624D,0xFF2B2118,
+                        0xFF94602D,0xFFFFFFFF,0xFFF4E7D6,0xFFF9F1E7,0xFF8A7865,
+                        0xFFF8E2BC,0xFFF8E2BC,0xFFFFF8EF,0xFF94602D,0xFFF8E2BC);
+        }
+        return dark
+                ? new ModePalette(0xFF211620,0xFF2E202D,0xFF594052,0xFFD7C1D0,0xFFF1E1EC,
+                    0xFFF5B4D5,0xFF492337,0xFF3B2939,0xFF44303F,0xFF987C8E,
+                    0xFF593047,0xFF593047,0xFF211620,0xFF83DDF2,0xFF593047)
+                : new ModePalette(0xFFFFF6FA,0xFFFFFFFF,0xFFF0DCE6,0xFF765D6A,0xFF2B1D26,
+                    0xFFA93D74,0xFFFFFFFF,0xFFFCEAF2,0xFFFFF8FB,0xFF947987,
+                    0xFFFAD9E9,0xFFFAD9E9,0xFFFFF6FA,0xFF087F9C,0xFFFAD9E9);
     }
 
     private final ArrayList<GpxPoint> gpxPoints = new ArrayList<>();
@@ -733,7 +758,7 @@ public class MainActivity extends Activity {
                     activePalette.accentOn, activePalette.accent, 20);
         } else if ("mochi-neutral-button".equals(tag) && view instanceof MaterialButton) {
             styleMaterialButton((MaterialButton) view, activePalette.neutralButton,
-                    activePalette.text, activePalette.cardStroke, 20);
+                    activePalette.text, activePalette.neutralButtonStroke, 18);
         } else if ("mochi-input-field".equals(tag) && view instanceof TextInputLayout) {
             TextInputLayout field = (TextInputLayout) view;
             field.setBoxBackgroundColor(activePalette.input);
@@ -783,48 +808,57 @@ public class MainActivity extends Activity {
     }
 
     private void addModeHeader(String mode) {
-        String title, subtitle, icon;
+        String title, subtitle, glyph, eyebrow;
         if ("navigation".equals(mode)) {
             title = "Jelajahi bersama Mochi";
-            subtitle = "Masukkan tujuan dan lanjutkan perjalanan di Google Maps.";
-            icon = "⌖";
+            subtitle = "Cari tujuan, lalu lanjutkan perjalanan dengan Google Maps.";
+            glyph = "⌖";
+            eyebrow = "MIDNIGHT TRANSIT";
         } else if ("gpx".equals(mode)) {
             title = "Ikuti jalur pilihanmu";
-            subtitle = "Impor file GPX, lihat jejaknya, lalu aktifkan panduan GPS.";
-            icon = "↗";
+            subtitle = "Impor, tinjau, dan ikuti rute GPX dengan panduan GPS.";
+            glyph = "↗";
+            eyebrow = "FERN TRAIL";
         } else if ("history".equals(mode)) {
             title = "Kenangan perjalanan";
-            subtitle = "Semua perjalanan yang tersimpan ada di satu tempat.";
-            icon = "◷";
+            subtitle = "Perjalanan tersimpan rapi di arsip lokalmu.";
+            glyph = "◷";
+            eyebrow = "WARM ARCHIVE";
         } else {
             title = "Ekspresi Mochi";
-            subtitle = "Pilih mood, rawat kebutuhan, dan lihat reaksinya.";
-            icon = "☺";
+            subtitle = "Pilih mood dan lihat robot kecilmu bereaksi.";
+            glyph = "☺";
+            eyebrow = "MOCHI GARDEN";
         }
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(2), dp(5), dp(2), dp(18));
+        header.setPadding(dp(18), dp(18), dp(18), dp(18));
+        header.setBackground(roundRect(activePalette.neutralButton,
+                activePalette.neutralButtonStroke, 28));
 
-        TextView glyph = text(icon, 27, activePalette.accent, true);
-        glyph.setGravity(Gravity.CENTER);
-        glyph.setBackground(roundRect(activePalette.neutralButton,
-                activePalette.neutralButton, 22));
-        header.addView(glyph, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        TextView icon = text(glyph, 30, activePalette.accent, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 22));
+        header.addView(icon, new LinearLayout.LayoutParams(dp(58), dp(58)));
 
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setPadding(dp(14), 0, 0, 0);
-        copy.addView(text(title, 21, activePalette.text, true));
-        TextView description = text(subtitle, 12, activePalette.muted, false);
-        LinearLayout.LayoutParams descriptionLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        descriptionLp.topMargin = dp(4);
-        copy.addView(description, descriptionLp);
+        TextView label = text(eyebrow, 10, activePalette.accent, true);
+        label.setLetterSpacing(0.12f);
+        copy.addView(label);
+        TextView heading = text(title, 21, activePalette.text, true);
+        heading.setPadding(0, dp(4), 0, dp(4));
+        copy.addView(heading);
+        copy.addView(text(subtitle, 12, activePalette.muted, false));
         header.addView(copy, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        modeContainer.addView(header);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(16);
+        modeContainer.addView(header, lp);
     }
 
     private void showMode(String mode) {
@@ -1282,66 +1316,40 @@ public class MainActivity extends Activity {
     private void addExpressionGroup(String heading, String[] labels, String[] codes) {
         LinearLayout group = card();
         group.addView(sectionTitle(heading));
-
-        for (int start = 0; start < labels.length; start += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            int end = Math.min(start + 2, labels.length);
-            for (int i = start; i < end; i++) {
-                final String label = labels[i];
-                final String code = codes[i];
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.HORIZONTAL);
-                Chip expression = new Chip(this);
-                expression.setText(label);
-                expression.setTextSize(12);
-                expression.setCheckable(false);
-                expression.setClickable(true);
-                expression.setEnsureMinTouchTargetSize(false);
-                expression.setChipCornerRadius(dp(18));
-                expression.setChipMinHeight(dp(46));
-                expression.setChipBackgroundColor(ColorStateList.valueOf(activePalette.neutralButton));
-                expression.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
-                expression.setChipStrokeWidth(dp(1));
-                expression.setTextColor(activePalette.text);
-                expression.setRippleColor(ColorStateList.valueOf(activePalette.cardStroke));
-                expression.setOnClickListener(v -> playSavedExpression(code));
-                cell.addView(expression, new LinearLayout.LayoutParams(0, dp(46), 1));
-
-                MaterialButton star = button(isFavoriteExpression(code) ? "★" : "☆", false);
-                star.setTextSize(17);
-                star.setPadding(0, 0, 0, 0);
-                star.setContentDescription((isFavoriteExpression(code) ? "Hapus" : "Tambah")
-                        + " " + label + " " + "dari favorit");
-                LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(46), dp(46));
-                starLp.leftMargin = dp(5);
-                cell.addView(star, starLp);
-                star.setOnClickListener(v -> {
-                    toggleFavoriteExpression(code);
-                    star.setText(isFavoriteExpression(code) ? "★" : "☆");
-                    star.setContentDescription((isFavoriteExpression(code) ? "Hapus" : "Tambah")
-                            + " " + label + " dari favorit");
-                });
-
-                LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                if (i > start) itemLp.leftMargin = dp(8);
-                row.addView(cell, itemLp);
-            }
-            if (end - start == 1) {
-                View spacer = new View(this);
-                row.addView(spacer, new LinearLayout.LayoutParams(0, dp(46), 1));
-            }
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.topMargin = dp(8);
-            group.addView(row, rowLp);
+        ChipGroup chips = new ChipGroup(this);
+        chips.setSingleLine(false);
+        chips.setSingleSelection(false);
+        chips.setChipSpacingHorizontal(dp(8));
+        chips.setChipSpacingVertical(dp(8));
+        for (int i = 0; i < labels.length; i++) {
+            final String label = labels[i];
+            final String code = codes[i];
+            Chip expression = new Chip(this);
+            expression.setText(label);
+            expression.setTextSize(13);
+            expression.setCheckable(false);
+            expression.setClickable(true);
+            expression.setEnsureMinTouchTargetSize(true);
+            expression.setChipCornerRadius(dp(18));
+            expression.setChipMinHeight(dp(48));
+            expression.setChipBackgroundColor(ColorStateList.valueOf(activePalette.neutralButton));
+            expression.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
+            expression.setChipStrokeWidth(dp(1));
+            expression.setTextColor(activePalette.text);
+            expression.setRippleColor(ColorStateList.valueOf(activePalette.accent));
+            expression.setOnClickListener(v -> playSavedExpression(code));
+            chips.addView(expression, new ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         }
+        group.addView(chips);
+        TextView helper = text("Ketuk ekspresi untuk mengirim ke layar robot.", 12,
+                activePalette.muted, false);
+        LinearLayout.LayoutParams helperLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        helperLp.topMargin = dp(12);
+        group.addView(helper, helperLp);
         modeContainer.addView(group);
     }
-
-
-
 
     private ArrayList<String> readCodeList(String key) {
         String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(key, "");
@@ -2633,13 +2641,11 @@ public class MainActivity extends Activity {
         view.setTextColor(resolveThemeTextColor(color));
         view.setLineSpacing(dp(3), 1.02f);
         view.setIncludeFontPadding(false);
-        view.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif",
-                Typeface.NORMAL));
+        view.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         view.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY);
+        view.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         return view;
     }
-
-
 
     private TextView sectionTitle(String value) {
         TextView view = text(value, 18,
@@ -2659,7 +2665,7 @@ public class MainActivity extends Activity {
 
         TextInputLayout field = new TextInputLayout(this);
         field.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_FILLED);
-        field.setBoxCornerRadii(dp(18), dp(18), dp(18), dp(18));
+        field.setBoxCornerRadii(dp(16), dp(16), dp(4), dp(4));
         field.setBoxBackgroundColor(fill);
         field.setBoxStrokeColor(outline);
         field.setDefaultHintTextColor(ColorStateList.valueOf(muted));
@@ -2669,6 +2675,7 @@ public class MainActivity extends Activity {
         field.setTag("mochi-input-field");
         field.setBoxStrokeWidth(0);
         field.setBoxStrokeWidthFocused(dp(2));
+        field.setEndIconMode(TextInputLayout.END_ICON_CLEAR_TEXT);
 
         TextInputEditText edit = new TextInputEditText(this);
         edit.setSingleLine(true);
@@ -2676,20 +2683,19 @@ public class MainActivity extends Activity {
         edit.setTextColor(foreground);
         edit.setHintTextColor(muted);
         edit.setTextSize(16);
-        edit.setPadding(dp(16), dp(15), dp(16), dp(13));
+        edit.setPadding(dp(16), dp(16), dp(16), dp(14));
         edit.setTag("mochi-input-text");
         edit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        edit.setMinHeight(dp(56));
         field.addView(edit, new TextInputLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(9);
+        lp.bottomMargin = dp(10);
         field.setLayoutParams(lp);
         return field;
     }
-
-
 
     private MaterialButton button(String label, boolean primary) {
         MaterialButton result = new MaterialButton(this);
@@ -2700,23 +2706,23 @@ public class MainActivity extends Activity {
         int primaryFill = activePalette == null ? 0xFF6750A4 : activePalette.accent;
         int primaryText = activePalette == null ? Color.WHITE : activePalette.accentOn;
         int neutralFill = activePalette == null ? 0xFFEADDFF : activePalette.neutralButton;
-        int neutralStroke = activePalette == null ? 0xFFCAC4D0 : activePalette.cardStroke;
+        int neutralStroke = activePalette == null ? 0xFFCAC4D0 : activePalette.neutralButtonStroke;
         int fill = primary ? primaryFill : neutralFill;
         int foreground = primary ? primaryText
                 : (activePalette == null ? 0xFF1D1B20 : activePalette.text);
-        styleMaterialButton(result, fill, foreground, primary ? fill : neutralStroke, 20);
+        styleMaterialButton(result, fill, foreground, primary ? fill : neutralStroke, 18);
         result.setTag(primary ? "mochi-primary-button" : "mochi-neutral-button");
         result.setInsetTop(0);
         result.setInsetBottom(0);
-        result.setPadding(dp(16), 0, dp(16), 0);
-        result.setMinHeight(dp(50));
-        result.setMinimumHeight(dp(50));
+        result.setPadding(dp(18), 0, dp(18), 0);
+        result.setMinHeight(dp(52));
+        result.setMinimumHeight(dp(52));
         result.setElevation(0f);
         result.setStateListAnimator(null);
+        result.setRippleColor(ColorStateList.valueOf(
+                MaterialColors.compositeARGBWithAlpha(foreground, 32)));
         return result;
     }
-
-
 
     private void styleMaterialButton(MaterialButton target, int fill, int foreground,
                                      int stroke, int radiusDp) {
@@ -2744,7 +2750,7 @@ public class MainActivity extends Activity {
         surface.setStroke(dp(1), activePalette == null ? 0xFFE7E0EB : activePalette.cardStroke);
         result.setBackground(surface);
         result.setTag("mochi-card");
-        result.setElevation(0f);
+        result.setElevation(dp(1));
         result.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2752,8 +2758,6 @@ public class MainActivity extends Activity {
         result.setLayoutParams(lp);
         return result;
     }
-
-
 
     private LinearLayout.LayoutParams matchHeight(int height) {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
