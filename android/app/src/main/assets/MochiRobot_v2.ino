@@ -39,6 +39,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include <ESP_I2S.h>
+#include <esp_sleep.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -106,14 +108,18 @@ const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
 
 const int PIN_TTP223 = 3;   // TTP223 active-high
 const int PIN_RTC_INT = 4;  // DS3231 INT/SQW (active LOW)
+const int PIN_I2S_BCLK = 5, PIN_I2S_LRCK = 6, PIN_I2S_DOUT = 7;
 const uint32_t WAKTU_KETUK_MS = 420;
 bool rtcReady = false;
 bool ntpStarted = false;
-uint32_t tNtpSync = 0;
+uint32_t tNtpSync = 0, tNtpAttempt = 0;
 String alarmStore = "[]";
 String alarmRingtoneId = "builtin-1";
 time_t nextAlarmEpoch = 0;
-bool alarmAktif = false;
+bool alarmAktif = false, alarmAudioReady = false, wakeFromTouch = false;
+uint32_t tAlarmStart = 0;
+float alarmAudioPhase = 0.0f;
+I2SClass alarmI2S;
 bool musikCompanion = false;
 bool sentuhRaw = false, sentuhStabil = false;
 uint32_t tSentuhRaw = 0, tSentuhTerakhir = 0;
@@ -2059,6 +2065,8 @@ void ds3231SyncNtp(uint32_t now) {
     tNtpSync = 0;
   }
   if (tNtpSync && sejak(now, tNtpSync) < 21600000UL) return;
+  if (tNtpAttempt && sejak(now, tNtpAttempt) < 30000UL) return;
+  tNtpAttempt = now;
   struct tm ntp;
   if (!getLocalTime(&ntp, 100)) return;
   time_t epoch = time(nullptr);
@@ -2188,6 +2196,103 @@ bool simpanAlarmCloud(JsonDocument &incoming) {
   return true;
 }
 
+void mulaiAlarmLokal() {
+  if (alarmAktif || !rtcReady) return;
+  alarmAktif = true;
+  tAlarmStart = millis();
+  alarmAudioPhase = 0.0f;
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  rtcClearAlarm1Flag();
+  jadwalkanAlarmBerikutnya();
+  const char *reaksi[] = {"kaget", "semangat", "senang"};
+  mulaiEfekSegera(undiReaksi(reaksi, 3));
+  hashLayar = 0;
+}
+
+void hentikanAlarmLokal() {
+  if (!alarmAktif) return;
+  alarmAktif = false;
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  interaksi();
+  const char *reaksi[] = {"senang", "kedipsenyum", "bangga"};
+  mulaiEfekSegera(undiReaksi(reaksi, 3));
+  hashLayar = 0;
+  Serial.println("Alarm dihentikan oleh sentuhan TTP223.");
+}
+
+void cekAlarmLokal(uint32_t now) {
+  if (!rtcReady || alarmAktif || !nextAlarmEpoch) return;
+  time_t epoch = 0;
+  bool dueByClock = ds3231ReadTime(epoch) && epoch >= nextAlarmEpoch;
+  if (rtcAlarm1Flag() || digitalRead(PIN_RTC_INT) == LOW || dueByClock) {
+    mulaiAlarmLokal();
+  }
+}
+
+void loopAlarmAudio(uint32_t now) {
+  if (!alarmAktif || sejak(now, tAlarmStart) < 16UL) return;
+  if (!alarmAudioReady) {
+    alarmI2S.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT);
+    alarmAudioReady = alarmI2S.begin(
+        I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    if (!alarmAudioReady) return;
+  }
+
+  static const uint16_t notes[6][4] = {
+    {784, 988, 1175, 988},
+    {659, 784, 988, 784},
+    {1046, 1318, 1568, 1318},
+    {784, 988, 784, 1175},
+    {523, 659, 784, 659},
+    {784, 1046, 1318, 1046}
+  };
+  uint8_t preset = 0;
+  if (alarmRingtoneId == "builtin-2") preset = 1;
+  else if (alarmRingtoneId == "builtin-3") preset = 2;
+  else if (alarmRingtoneId == "builtin-4") preset = 3;
+  else if (alarmRingtoneId == "builtin-5") preset = 4;
+  else if (alarmRingtoneId == "builtin-6") preset = 5;
+  uint32_t beat = sejak(now, tAlarmStart) % 1040UL;
+  uint8_t note = (uint8_t)(beat / 260UL);
+  bool rest = (beat % 260UL) >= 205UL;
+  float frequency = rest ? 0.0f : (float)notes[preset][note];
+  static int16_t samples[256];
+  for (size_t i = 0; i < 256; i++) {
+    int16_t sample = 0;
+    if (frequency > 0.0f) {
+      alarmAudioPhase += 6.28318530718f * frequency / 16000.0f;
+      if (alarmAudioPhase >= 6.28318530718f) alarmAudioPhase -= 6.28318530718f;
+      sample = (int16_t)(sinf(alarmAudioPhase) * 6500.0f);
+    }
+    samples[i] = sample;
+  }
+  alarmI2S.write((uint8_t *)samples, sizeof(samples));
+  tAlarmStart = now; // pump the next audio block on the next loop interval
+}
+
+void loopDeepSleep(uint32_t now) {
+  if (modeDaya != 2 || alarmAktif || fase != F_TIDUR || !rtcReady || !nextAlarmEpoch) return;
+  if (sejak(now, tAktif) < 60000UL) return;
+  time_t epoch = 0;
+  if (!ds3231ReadTime(epoch)) return;
+  if (nextAlarmEpoch <= epoch + 5) return;
+  uint64_t sleepUs = (uint64_t)(nextAlarmEpoch - epoch) * 1000000ULL;
+  if (sleepUs > 1800000000ULL) sleepUs = 1800000000ULL; // wake every 30 minutes to re-check schedule
+  if (wifiAktif) wifiMati();
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  oled.ssd1306_command(SSD1306_DISPLAYOFF);
+  esp_sleep_enable_timer_wakeup(sleepUs);
+  esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_TTP223, ESP_GPIO_WAKEUP_GPIO_HIGH);
+  Serial.println("MOBOT Super Hemat: deep-sleep hingga jadwal berikutnya atau sentuhan.");
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
 void cekSentuh(uint32_t now) {
   bool raw = digitalRead(PIN_TTP223) == HIGH;
   if (raw != sentuhRaw) {
@@ -2207,9 +2312,13 @@ void cekSentuh(uint32_t now) {
     gesturSentuh = ketuk >= 3 ? 3 : (ketuk == 2 ? 2 : 1);
     urutanSentuh++;
     if (ketuk == 1) {
-      interaksi();
-      const char *reaksi[] = {"senang", "kedipsenyum", "ketawa", "semangat"};
-      mulaiEfekSegera(undiReaksi(reaksi, 4));
+      if (alarmAktif) {
+        hentikanAlarmLokal();
+      } else {
+        interaksi();
+        const char *reaksi[] = {"senang", "kedipsenyum", "ketawa", "semangat"};
+        mulaiEfekSegera(undiReaksi(reaksi, 4));
+      }
     } else if (!musikCompanion) {
       interaksi();
       mulaiEfekSegera(idxKaget);
@@ -2226,12 +2335,19 @@ void setup() {
   digitalWrite(PIN_LED, HIGH);                        // LED mati
   pinMode(PIN_TOMBOL, INPUT_PULLUP);
   pinMode(PIN_TTP223, INPUT_PULLDOWN);
-  sentuhRaw = sentuhStabil = digitalRead(PIN_TTP223) == HIGH;
+  wakeFromTouch = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
+  sentuhRaw = sentuhStabil = wakeFromTouch ? false : (digitalRead(PIN_TTP223) == HIGH);
 
-  muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
+  muatPengaturan();
+  if (wakeFromTouch) {
+    modeDaya = 1;
+    prefs.putUChar("pwr", modeDaya);
+    tSentuhRaw = millis() - 60;
+  }                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(400000);
   ds3231Begin();
+  if (rtcReady) jadwalkanAlarmBerikutnya();
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
   randomSeed(esp_random());
@@ -2274,6 +2390,9 @@ void loop() {
   cekFase(now);
   loopWifi(now);
   ds3231SyncNtp(now);
+  cekAlarmLokal(now);
+  loopAlarmAudio(now);
+  loopDeepSleep(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
