@@ -2105,6 +2105,7 @@ void setup() {
   muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(400000);
+  ds3231Begin();
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
   randomSeed(esp_random());
@@ -2146,6 +2147,7 @@ void loop() {
   cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
+  ds3231SyncNtp(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
