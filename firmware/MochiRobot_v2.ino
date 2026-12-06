@@ -117,7 +117,7 @@ String alarmStore = "[]";
 String alarmRingtoneId = "builtin-1";
 time_t nextAlarmEpoch = 0;
 bool alarmAktif = false, alarmAudioReady = false, wakeFromTouch = false;
-uint32_t tAlarmStart = 0;
+uint32_t tAlarmStart = 0, tAlarmAudioTick = 0;
 float alarmAudioPhase = 0.0f;
 I2SClass alarmI2S;
 bool musikCompanion = false;
@@ -2200,6 +2200,7 @@ void mulaiAlarmLokal() {
   if (alarmAktif || !rtcReady) return;
   alarmAktif = true;
   tAlarmStart = millis();
+  tAlarmAudioTick = tAlarmStart;
   alarmAudioPhase = 0.0f;
   if (alarmAudioReady) alarmI2S.end();
   alarmAudioReady = false;
@@ -2232,7 +2233,8 @@ void cekAlarmLokal(uint32_t now) {
 }
 
 void loopAlarmAudio(uint32_t now) {
-  if (!alarmAktif || sejak(now, tAlarmStart) < 16UL) return;
+  if (!alarmAktif || sejak(now, tAlarmAudioTick) < 16UL) return;
+  tAlarmAudioTick = now;
   if (!alarmAudioReady) {
     alarmI2S.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT);
     alarmAudioReady = alarmI2S.begin(
@@ -2269,7 +2271,6 @@ void loopAlarmAudio(uint32_t now) {
     samples[i] = sample;
   }
   alarmI2S.write((uint8_t *)samples, sizeof(samples));
-  tAlarmStart = now; // pump the next audio block on the next loop interval
 }
 
 void loopDeepSleep(uint32_t now) {
