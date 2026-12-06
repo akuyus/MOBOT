@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="mochi_primary">#83DDF2</color>
-    <color name="mochi_primary_container">#164B59</color>
-    <color name="mochi_secondary">#BAC6CB</color>
-    <color name="mochi_tertiary">#B1DC91</color>
-    <color name="mochi_error">#FFB4AB</color>
-    <color name="mochi_background">#0C0E13</color>
-    <color name="mochi_surface">#191E28</color>
-    <color name="mochi_on_surface">#E1E7EB</color>
-    <color name="mochi_outline">#8A959B</color>
+    <color name="mochi_primary">#6750A4</color>
+    <color name="mochi_primary_container">#EADDFF</color>
+    <color name="mochi_secondary">#625B71</color>
+    <color name="mochi_tertiary">#7D5260</color>
+    <color name="mochi_error">#B3261E</color>
+    <color name="mochi_background">#F7F2FA</color>
+    <color name="mochi_surface">#FFFBFF</color>
+    <color name="mochi_on_surface">#211A24</color>
+    <color name="mochi_outline">#79717F</color>
     <color name="mochi_status_bar">#0C0E13</color>
 </resources>
