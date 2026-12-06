@@ -128,6 +128,12 @@ check("home Wi-Fi credentials are stored separately in ESP32 Preferences", "ruma
 check("ESP32 keeps recovery hotspot while joining home Wi-Fi", "WIFI_AP_STA" in fw and "WiFi.begin(cfg.rumahSsid, cfg.rumahSandi)" in fw and "strlen(cfg.rumahSsid)" in fw)
 check("home Wi-Fi setup endpoint validates and persists credentials", 'server.on("/api/wifi/home", HTTP_POST, hWifiRumah);' in fw and "wifiInputValid(ssid, 1, 32, true)" in fw and "wifiInputValid(sandi, 8, 63, false)" in fw)
 check("Android app offers home Wi-Fi provisioning without displaying the password", "Sambungkan ke Wi-Fi rumah" in main and "saveHomeWifi()" in main and "homePasswordInput.setText(\"\")" in main and "12121212" not in main)
+check("cloud pairing uses HTTPS, device claim, and a verified Amazon root CA", "hCloudPair()" in fw and "WiFiClientSecure" in fw and "setCACert(AMAZON_ROOT_CA1)" in fw and "/api/device/claim" in fw and "time(nullptr)" in fw)
+check("ESP32 polls authenticated cloud commands and acknowledges execution", "cloudWorker(void *parameter)" in fw and "/api/device/command/" in fw and "/api/device/ack/" in fw and "jalankanCloudCommand" in fw)
+check("cloud heartbeat reports device status without blocking the OLED loop", "cloudKirimStatus" in fw and "xQueueReceive(cloudCommandQueue" in fw and "xTaskCreate(cloudWorker" in fw)
+check("Android cloud token is encrypted with Android Keystore", "AES/GCM/NoPadding" in main and "AndroidKeyStore" in main and "storeCloudCredentials" in main)
+check("Android supports one-time cloud pairing and remote command fallback", "pairCloud()" in main and "/api/cloud/pair" in main and "sendCloudCommand(path, body)" in main)
+check("cloud dashboard and pairing guide are documented", "mochi-cloud-j0k9iu.v2.appdeploy.ai" in (ROOT / "README.md").read_text(encoding="utf-8") and "kontrol jarak jauh" in (ROOT / "README.md").read_text(encoding="utf-8"))
 check("robot local API retained", '"/api/main"' in main and '"/api/aksi"' in main and '"/api/gpx"' in fw)
 
 check("OLED panel is embedded WebView", "new WebView(this)" in main and 'loadUrl("http://" + host + "/")' in main)
