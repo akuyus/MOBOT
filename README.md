@@ -73,9 +73,18 @@ Pelacakan GPX juga menyimpan jejak GPS aktual selama layanan aktif. Petunjuk ara
 
 Riwayat trip bersifat lokal di perangkat, tidak diunggah ke cloud. Akurasi jarak bergantung pada kualitas sinyal GPS dan izin lokasi yang diberikan.
 
-## Koneksi
+## Koneksi Wi-Fi rumah
 
-ESP32 membuat hotspot `mobo` di `192.168.4.1` dengan sandi `12121212`. Pada boot pertama firmware versi ini, kredensial lama diganti satu kali ke nilai tersebut; setelahnya, perubahan SSID/sandi melalui panel firmware akan tetap tersimpan. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
+- Mochi tetap menyediakan hotspot pemulihan `mobo` di `192.168.4.1` agar pengaturan dapat dibuka jika router rumah bermasalah.
+- Pada aplikasi Android, buka **Koneksi robot → Sambungkan ke Wi-Fi rumah**, isi SSID dan kata sandi router, lalu tekan **Simpan dan sambungkan**.
+- Kredensial router disimpan di Preferences/NVS ESP32-C3 dan tidak dikirim ke dashboard cloud.
+- Saat SSID rumah tersimpan, ESP32 berjalan dalam mode AP+STA. Hotspot pemulihan tetap tersedia dan timer Wi-Fi idle tidak mematikan radio.
+- Jika kata sandi router berubah, sambungkan ke hotspot pemulihan lalu masukkan kredensial baru.
+- Hotspot awal pada firmware lama menggunakan sandi `12121212`; ganti sandi hotspot melalui panel firmware setelah instalasi.
+
+## Kontrol cloud
+
+Dashboard pairing Mochi Cloud tersedia di https://mochi-cloud-j0k9iu.v2.appdeploy.ai/. Dashboard ini sudah menyediakan login dan kode pairing. **Relay perintah cloud belum diaktifkan pada firmware dan aplikasi Android dalam perubahan ini**; kontrol yang tersedia pada tahap ini masih melalui jaringan lokal. Jangan menganggap dashboard pairing sebagai kontrol jarak jauh sampai integrasi relay selesai.
 
 ## Build dan pemasangan
 
