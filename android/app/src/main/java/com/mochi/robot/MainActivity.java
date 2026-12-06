@@ -126,6 +126,8 @@ public class MainActivity extends Activity {
     private IntroOverlay introOverlay;
 
     private EditText hostInput;
+    private EditText homeSsidInput;
+    private EditText homePasswordInput;
     private EditText destinationInput;
     private TextView statusText;
     private TextView robotText;
@@ -1139,10 +1141,25 @@ public class MainActivity extends Activity {
         connectLp.topMargin = dp(4);
         connection.addView(connect, connectLp);
         connect.setOnClickListener(v -> testRobotConnection());
-        TextView wifiHint = text("Wi-Fi awal: mobo  ·  Kata sandi: 12121212",
+        TextView wifiHint = text("Hotspot pemulihan: mobo  ·  alamat 192.168.4.1",
                 10, activePalette.muted, false);
         wifiHint.setPadding(dp(1), dp(9), 0, 0);
         connection.addView(wifiHint);
+        connection.addView(sectionTitle("Sambungkan ke Wi-Fi rumah"));
+        connection.addView(text("Kredensial disimpan di Mochi dan tidak dikirim ke cloud.", 11, activePalette.muted, false));
+        TextInputLayout homeSsidField = inputField("", "Nama Wi-Fi rumah (SSID)");
+        homeSsidInput = homeSsidField.getEditText();
+        connection.addView(homeSsidField);
+        TextInputLayout homePasswordField = inputField("", "Kata sandi Wi-Fi rumah");
+        homePasswordInput = homePasswordField.getEditText();
+        if (homePasswordInput != null) homePasswordInput.setInputType(
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        connection.addView(homePasswordField);
+        MaterialButton saveHomeWifi = button("Simpan dan sambungkan", true);
+        LinearLayout.LayoutParams homeWifiLp = matchHeight(dp(48));
+        homeWifiLp.topMargin = dp(8);
+        connection.addView(saveHomeWifi, homeWifiLp);
+        saveHomeWifi.setOnClickListener(v -> saveHomeWifi());
         deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
                 11, activePalette.muted, false);
         deviceSummary.setPadding(dp(1), dp(8), 0, 0);
@@ -2410,6 +2427,47 @@ public class MainActivity extends Activity {
         return host.isEmpty() ? "192.168.4.1" : host;
     }
 
+    private void saveHomeWifi() {
+        String ssid = homeSsidInput == null ? "" : homeSsidInput.getText().toString().trim();
+        String password = homePasswordInput == null ? "" : homePasswordInput.getText().toString();
+        if (ssid.isEmpty() || password.length() < 8 || password.length() > 63) {
+            toast("Masukkan SSID dan kata sandi Wi-Fi rumah (8–63 karakter).");
+            return;
+        }
+        String host = saveRobotHost();
+        hideKeyboard();
+        setStatus("Menyimpan Wi-Fi rumah ke Mochi…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+                connection = (HttpURLConnection) network.openConnection(new URL("http://" + host + "/api/wifi/home"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(5000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+                String payload = "ssid=" + java.net.URLEncoder.encode(ssid, "UTF-8")
+                        + "&sandi=" + java.net.URLEncoder.encode(password, "UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.getBytes(StandardCharsets.UTF_8));
+                }
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                runOnUiThread(() -> {
+                    if (homePasswordInput != null) homePasswordInput.setText("");
+                    setStatus("Kredensial tersimpan. Mochi sedang bergabung ke Wi-Fi rumah; hotspot pemulihan tetap tersedia.");
+                    toast("Wi-Fi rumah tersimpan di Mochi.");
+                });
+            } catch (Exception e) {
+                setStatus("Gagal menyimpan Wi-Fi rumah: " + e.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
     private void testRobotConnection() {
         String host = saveRobotHost();
         hideKeyboard();
@@ -2526,7 +2584,7 @@ public class MainActivity extends Activity {
                 + "<p style='padding:12px 14px;background:#f1ebf7;border-radius:16px'>Alamat Wi-Fi ponsel: <b>"
                 + details + "</b></p><ol style='padding-left:22px'>"
                 + "<li>Buka pengaturan Wi-Fi Android.</li><li>Sambungkan ke jaringan <b>mobo</b>.</li>"
-                + "<li>Gunakan kata sandi awal <b>12121212</b>.</li>"
+                + "<li>Gunakan kata sandi hotspot yang telah diatur pada robot.</li>"
                 + "<li>Pilih tetap terhubung meskipun jaringan tidak memiliki internet.</li>"
                 + "<li>Kembali ke aplikasi lalu uji koneksi lagi.</li></ol>"
                 + "<p style='padding:12px 14px;background:#eadff7;border-radius:16px;color:#381e72'>Alamat robot: <b>192.168.4.1</b></p>"
