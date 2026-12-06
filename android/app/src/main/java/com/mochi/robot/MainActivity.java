@@ -251,6 +251,15 @@ public class MainActivity extends Activity {
                         0xFF94602D,0xFFFFFFFF,0xFFF4E7D6,0xFFF9F1E7,0xFF8A7865,
                         0xFFF8E2BC,0xFFF8E2BC,0xFFFFF8EF,0xFF94602D,0xFFF8E2BC);
         }
+        if ("assembly".equals(mode)) {
+            return dark
+                    ? new ModePalette(0xFF171F25,0xFF222F37,0xFF3C505A,0xFFB9C9CE,0xFFE4EFF1,
+                        0xFF9BD7E1,0xFF12343B,0xFF293B43,0xFF2C414A,0xFF66808A,
+                        0xFF244B55,0xFF244B55,0xFF171F25,0xFF9BD7E1,0xFF244B55)
+                    : new ModePalette(0xFFF1F8F8,0xFFFFFFFF,0xFFD8E8E8,0xFF526A6B,0xFF172B2B,
+                        0xFF287F83,0xFFFFFFFF,0xFFE0F0EF,0xFFEAF4F3,0xFF718A89,
+                        0xFFC9E9E7,0xFFC9E9E7,0xFFF1F8F8,0xFF287F83,0xFFC9E9E7);
+        }
         return dark
                 ? new ModePalette(0xFF211620,0xFF2E202D,0xFF594052,0xFFD7C1D0,0xFFF1E1EC,
                     0xFFF5B4D5,0xFF492337,0xFF3B2939,0xFF44303F,0xFF987C8E,
@@ -758,6 +767,11 @@ public class MainActivity extends Activity {
             subtitle = "Perjalanan tersimpan rapi di arsip lokalmu.";
             glyph = "◷";
             eyebrow = "WARM ARCHIVE";
+        } else if ("assembly".equals(mode)) {
+            title = "Bangun Mochi sendiri";
+            subtitle = "Wiring, firmware, dan checklist perakitan dalam satu tempat.";
+            glyph = "⌁";
+            eyebrow = "MOCHI WORKSHOP";
         } else {
             title = "Ekspresi Mochi";
             subtitle = "Pilih mood dan lihat robot kecilmu bereaksi.";
