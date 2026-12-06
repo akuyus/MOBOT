@@ -18,7 +18,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 - **Nama pet saat pertama dipasang** — pengguna baru dapat memberi nama companion atau melewati langkah tersebut dan memakai nama default. Nama tersimpan lokal, tampil pada sapaan, dan bisa diganti dari kartu profil.
 - **Audio ekspresif dan tenang** — bunyi klik tab/tombol dan TTS dihapus. Peristiwa penting memakai earcon sintetis lembut dengan pola nada naik/turun yang berbeda (sekitar 0,2–0,3 detik), bukan bunyi beep monoton. Audio bisa dimatikan.
 - **Identitas visual** — ikon launcher, avatar, dan maskot memakai ilustrasi robot Mochi yang konsisten; foto potret lama tidak lagi dipakai. Palet navy-teal dengan aksen mint dan coral diterapkan ke kartu, tombol, dan tab.
-- **Profil dan perangkat** — ringkasan fungsi dan wiring dapat dibuka dari kartu profil aplikasi.
+- **Menu Perakitan** — wiring ESP32-C3 dan OLED, komponen, checklist keselamatan yang tersimpan, langkah flashing Arduino IDE, pratinjau firmware offline, dan ekspor file `.ino`.
 
 ## Identitas aplikasi
 
@@ -35,7 +35,11 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
-## Wiring OLED
+## Menu Perakitan
+
+Buka tab **Rakit** di navigasi bawah untuk melihat daftar komponen, diagram sambungan OLED, checklist pemeriksaan sebelum daya dinyalakan, dan petunjuk flashing. Checklist disimpan lokal pada HP. Tombol **Unduh firmware .ino** membuka pemilih lokasi penyimpanan Android dan mengekspor sumber lengkap dari aset aplikasi sebagai `MochiRobot_v2.ino`; pratinjau dan salin kode juga tersedia secara offline.
+
+### Wiring OLED
 
 | OLED SSD1306 | ESP32-C3 SuperMini |
 |---|---|
@@ -44,7 +48,7 @@ The design-system documents are the source of truth for future native UI migrati
 | SDA | GPIO0 |
 | SCL | GPIO1 |
 
-Periksa tegangan dan label pin sebelum menyolder.
+Periksa tegangan dan label pin sebelum menyolder. Gunakan hanya wiring yang tercantum di sini untuk konfigurasi firmware ini; jangan mengasumsikan pin ekspansi lain sudah dialokasikan.
 
 ## Mood dan kebutuhan
 
@@ -104,4 +108,4 @@ Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, tim
 
 ## Mode themes
 
-Each mode now has its own visual identity: **Mochi Garden** (Ekspresi, pink), **Midnight Transit** (Maps, cyan), **Fern Trail** (GPX, leaf green), and **Warm Archive** (Riwayat, amber). The native app presents Riwayat as a dedicated fourth destination. See [design-system/mode-themes.md](design-system/mode-themes.md) and [design-system/tokens.json](design-system/tokens.json).
+Each mode now has its own visual identity: **Mochi Garden** (Ekspresi, pink), **Midnight Transit** (Maps, cyan), **Fern Trail** (GPX, leaf green), and **Warm Archive** (Riwayat, amber). The native app presents Riwayat as a dedicated destination and adds a fifth **Rakit** workspace for offline assembly and firmware export. See [design-system/mode-themes.md](design-system/mode-themes.md) and [design-system/tokens.json](design-system/tokens.json).
