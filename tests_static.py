@@ -176,6 +176,7 @@ check("Home Wi-Fi provisioning endpoint and local UI exist", 'server.on("/api/ne
 check("Cloud one-time pairing uses HTTPS root CA validation", 'server.on("/api/cloud/pair", HTTP_POST, hCloudPair);' in fw and "useBuiltinCACertBundle()" in fw and "/api/device/claim" in fw)
 check("Cloud command polling and device status updates exist", "loopCloud(now)" in fw and "/api/device/command/" in fw and "/api/device/status/" in fw)
 check("ESP32-C3 firmware build uses the 3MB Huge APP partition", "PartitionScheme=huge_app" in workflow)
+check("DS3231 clock driver initializes and NTP sync runs while connected", "ds3231Begin();" in fw and "ds3231SyncNtp(now);" in fw and "ds3231ReadTime" in fw and "ds3231WriteTime" in fw)
 print(f"STATIC CHECKS PASSED: {len(checks)}")
 for item in checks: print(" -", item)
 print("NOTE: Static checks are not Android compilation or physical hardware testing.")
