@@ -1906,7 +1906,7 @@ bool jalankanCloudCommand(const String &route, const String &form) {
   return false;
 }
 
-void cloudKirimAck(const char *token, const char *deviceId, const CloudAckMessage &ack) {
+void cloudKirimAck(const char *token, const char *deviceId, const char *commandId, bool ok) {
   WiFiClientSecure tls;
   tls.setCACert(AMAZON_ROOT_CA1);
   HTTPClient http;
@@ -1916,7 +1916,7 @@ void cloudKirimAck(const char *token, const char *deviceId, const CloudAckMessag
   http.setTimeout(3000);
   http.addHeader("Authorization", String("Bearer ") + token);
   http.addHeader("Content-Type", "application/json");
-  String payload = String("{\"commandId\":\"") + ack.id + "\",\"ok\":" + (ack.ok ? "true" : "false") + "}";
+  String payload = String("{\"commandId\":\"") + commandId + "\",\"ok\":" + (ok ? "true" : "false") + "}";
   http.POST(payload);
   http.end();
 }
@@ -1977,7 +1977,7 @@ void cloudWorker(void *parameter) {
             if (xQueueSend(cloudCommandQueue, &command, 0) == pdTRUE) {
               CloudAckMessage ack = {};
               if (xQueueReceive(cloudAckQueue, &ack, pdMS_TO_TICKS(15000)) == pdTRUE) {
-                cloudKirimAck(token, deviceId, ack);
+                cloudKirimAck(token, deviceId, ack.id, ack.ok);
               }
             }
           }
