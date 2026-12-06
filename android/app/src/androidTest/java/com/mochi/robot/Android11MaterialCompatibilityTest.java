@@ -73,6 +73,13 @@ public final class Android11MaterialCompatibilityTest {
                     assertNotNull("Trip history list must be constructed",
                             readField(activity, "tripHistoryItems"));
 
+                    invokeShowMode(activity, "assembly");
+                    assertEquals("assembly", readField(activity, "activeMode"));
+                    assertTrue("Assembly screen must expose the wiring guide",
+                            containsText((View) readField(activity, "modeContainer"), "Diagram wiring OLED"));
+                    assertTrue("Assembly screen must expose the firmware export action",
+                            containsText((View) readField(activity, "modeContainer"), "Unduh firmware .ino"));
+
                     invoke(activity, "toggleTheme");
                     assertTrue("In-app Light/Dark mode remains available on Android 11",
                             (Boolean) readField(activity, "lightMode"));
@@ -88,6 +95,18 @@ public final class Android11MaterialCompatibilityTest {
                 }
             });
         }
+    }
+
+    private static boolean containsText(View view, String expected) {
+        if (view instanceof android.widget.TextView
+                && expected.contentEquals(((android.widget.TextView) view).getText())) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsText(group.getChildAt(i), expected)) return true;
+            }
+        }
+        return false;
     }
 
     private static BottomNavigationView findBottomNavigation(View view) {
