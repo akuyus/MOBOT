@@ -13,8 +13,8 @@ EFFECTS = [
 ("ketawa","Ketawa",1),("malu","Malu-malu",1),("gugup","Gugup",1),("marah","Marah",1),
 ("sedih","Sedih",1),("pusing","Pusing",2),("mati","Mata X",2),("glitch","Glitch",2),
 ("bersin","Bersin",2),("menguap","Menguap",2),("ngumpet","Petak umpet",2),("loading","Loading",2),
-("scan","Memindai",2),("kedipsebelah","Kedip sebelah",2),("terkantuk","Terkantuk-kantuk",0),
-("tersentak","Tersentak",0),("mengintip","Mengintip",0),("mimpi","Mimpi indah",0),
+("scan","Memindai",2),("kedipsebelah","Kedip sebelah",2),("terkantuk","Terkantuk-kantuk",3),
+("tersentak","Tersentak",3),("mengintip","Mengintip",3),("mimpi","Mimpi indah",3),
 ("bingung","Bingung",0),("bangga","Bangga",1),("semangat","Semangat",1),("cemas","Cemas",1),
 ("jengkel","Jengkel",1),("mager","Mager",0),("kedipsenyum","Kedip senyum",2),("panik","Panik",1),
 ("hiper","Hiperaktif",2),("lapar","Lapar",0),("haus","Haus",0),("sakit","Kurang sehat",1),("curiga","Curiga",0)
@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(cfg)
         if path == "/api/main":
             key = form.get("k","")
-            valid = {e[0] for e in EFFECTS if e[2] != 0 or e[0] not in ("terkantuk","tersentak","mengintip","mimpi")}
+            valid = {e[0] for e in EFFECTS if e[2] != 3}
             if key not in valid: return self.send_json({"ok":False,"galat":"efek"},400)
             state["efek"] = key; state["fase"] = 0
             return self.send_json({"ok":True,"efek":key})
