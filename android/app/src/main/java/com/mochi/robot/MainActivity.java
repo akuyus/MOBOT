@@ -866,47 +866,59 @@ public class MainActivity extends Activity {
 
 
     private void showNavigationMode() {
-        LinearLayout navCard = card();
-        navCard.addView(sectionTitle("NAVIGASI GOOGLE MAPS"));
-        TextInputLayout destinationField = inputField("", "Masukkan alamat atau nama tempat tujuan");
-        destinationInput = destinationField.getEditText();
-        navCard.addView(destinationField);
-        TextView note = text(
-                "Google Maps berjalan di HP. Petunjuk belokan tidak dibaca otomatis oleh aplikasi Mochi; gunakan tab Maps GPX untuk mengirim arah dari file GPX ke OLED.",
-                12, MUTED, false);
-        note.setPadding(0, dp(4), 0, dp(10));
-        navCard.addView(note);
+        LinearLayout destination = card();
+        destination.addView(sectionTitle("Tujuan perjalanan"));
+        destination.addView(text("Masukkan alamat, nama tempat, atau titik tujuan. MOBOT akan membuka Google Maps di ponsel.",
+                13, activePalette.muted, false));
+        TextInputLayout field = inputField("", "Contoh: Stasiun Gubeng, Surabaya");
+        destinationInput = field.getEditText();
+        LinearLayout.LayoutParams fieldLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fieldLp.topMargin = dp(14);
+        destination.addView(field, fieldLp);
 
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton start = button("BUKA GOOGLE MAPS", true);
-        MaterialButton stop = button("SELESAI", false);
-        buttons.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        stopLp.leftMargin = dp(8);
-        buttons.addView(stop, stopLp);
-        navCard.addView(buttons);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton start = button("Mulai navigasi", true);
+        MaterialButton stop = button("Selesai", false);
+        actions.addView(start, new LinearLayout.LayoutParams(0, dp(52), 1));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(52), 1);
+        stopLp.leftMargin = dp(9);
+        actions.addView(stop, stopLp);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        destination.addView(actions, actionsLp);
+
         start.setOnClickListener(v -> {
-            String destination = destinationInput.getText().toString().trim();
-            if (destination.isEmpty()) {
-                toast("Isi tujuan terlebih dahulu");
+            String value = destinationInput == null ? "" : destinationInput.getText().toString().trim();
+            if (value.isEmpty()) {
+                destinationInput.setError("Masukkan tujuan terlebih dahulu");
+                destinationInput.requestFocus();
                 return;
             }
             hideKeyboard();
             saveRobotHost();
-            beginGoogleMapsNavigation(destination);
+            beginGoogleMapsNavigation(value);
         });
         stop.setOnClickListener(v -> {
             stopTripRecording();
-            setStatus("Perekaman perjalanan dihentikan. File GPX disimpan di riwayat lokal.");
+            setStatus("Perekaman perjalanan dihentikan dan disimpan ke riwayat.");
         });
-        modeContainer.addView(navCard);
+        modeContainer.addView(destination);
 
         LinearLayout info = card();
-        info.addView(sectionTitle("LAYAR ROBOT"));
-        info.addView(text("OLED tetap menampilkan wajah Mochi. Untuk arah dan jarak ke titik rute berikutnya pada OLED, impor GPX di bagian Maps GPX.", 12, MUTED, false));
+        info.addView(sectionTitle("Apa yang terjadi saat navigasi?"));
+        info.addView(text("Google Maps menangani petunjuk jalan di ponsel. MOBOT merekam jejak GPS secara lokal jika izin lokasi diberikan. Petunjuk belokan tidak dikirim otomatis ke OLED.",
+                13, activePalette.muted, false));
+        TextView local = text("Data perjalanan disimpan di ponsel ini.", 12,
+                activePalette.accent, true);
+        local.setPadding(0, dp(12), 0, 0);
+        info.addView(local);
         modeContainer.addView(info);
     }
+
+
 
     private void showHistoryMode() {
         addTripHistoryCard();
@@ -954,29 +966,46 @@ public class MainActivity extends Activity {
 
     private void addTripHistoryCard() {
         LinearLayout history = card();
-        history.addView(sectionTitle("RIWAYAT PERJALANAN • 30 HARI"));
-        history.addView(text("Trip disimpan sebagai file GPX di HP ini. MOBOT merekam jejak GPS ketika Google Maps atau pelacakan GPX berjalan; aplikasi eksternal Google Maps tidak mengirim ringkasan belokan ke MOBOT.", 11, MUTED, false));
-        tripRecordStatus = text("", 12, activePalette.accent, true);
-        tripRecordStatus.setPadding(0, dp(10), 0, dp(8));
+        LinearLayout summary = new LinearLayout(this);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        summary.setOrientation(LinearLayout.HORIZONTAL);
+        TextView marker = text("◷", 25, activePalette.accent, true);
+        marker.setGravity(Gravity.CENTER);
+        marker.setBackground(roundRect(activePalette.neutralButton, activePalette.neutralButton, 20));
+        summary.addView(marker, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout titleBlock = new LinearLayout(this);
+        titleBlock.setOrientation(LinearLayout.VERTICAL);
+        titleBlock.setPadding(dp(12), 0, 0, 0);
+        titleBlock.addView(text("Arsip perjalanan", 16, activePalette.text, true));
+        titleBlock.addView(text("Penyimpanan lokal · 30 hari terakhir", 12, activePalette.muted, false));
+        summary.addView(titleBlock, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        history.addView(summary);
+
+        tripRecordStatus = text("Tidak ada perjalanan yang sedang direkam.",
+                13, activePalette.muted, false);
+        tripRecordStatus.setPadding(0, dp(16), 0, dp(6));
         history.addView(tripRecordStatus);
-        tripFinishButton = button("SELESAI & SIMPAN PERJALANAN", true);
-        history.addView(tripFinishButton, matchHeight(dp(44)));
+        tripFinishButton = button("Selesai dan simpan perjalanan", true);
+        history.addView(tripFinishButton, matchHeight(dp(50)));
         tripFinishButton.setOnClickListener(v -> stopTripRecording());
+
         tripHistoryItems = new LinearLayout(this);
         tripHistoryItems.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams itemsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        itemsLp.topMargin = dp(10);
+        itemsLp.topMargin = dp(12);
         history.addView(tripHistoryItems, itemsLp);
-        MaterialButton clear = button("HAPUS SEMUA RIWAYAT", false);
-        LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
-        clearLp.topMargin = dp(10);
+
+        MaterialButton clear = button("Hapus semua riwayat", false);
+        LinearLayout.LayoutParams clearLp = matchHeight(dp(48));
+        clearLp.topMargin = dp(12);
         history.addView(clear, clearLp);
         clear.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
-                .setTitle("Hapus riwayat perjalanan?")
-                .setMessage("Semua file perjalanan yang sudah selesai dan berumur maksimal 30 hari akan dihapus dari HP ini. Perekaman yang sedang berjalan tidak dihentikan.")
-                .setNegativeButton("BATAL", null)
-                .setPositiveButton("HAPUS", (dialog, which) -> {
+                .setTitle("Hapus semua perjalanan?")
+                .setMessage("File perjalanan yang sudah selesai akan dihapus dari ponsel ini. Perekaman yang sedang berjalan tidak dihentikan.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus", (dialog, which) -> {
                     TripHistoryStore.deleteAll(this);
                     refreshTripHistory();
                     toast("Riwayat perjalanan dihapus.");
@@ -985,23 +1014,45 @@ public class MainActivity extends Activity {
         refreshTripHistory();
     }
 
+
+
     private void refreshTripHistory() {
         if (tripHistoryItems == null || tripRecordStatus == null || tripFinishButton == null) return;
-        boolean recording = getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getBoolean("trip_recording", false);
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean recording = prefs.getBoolean("trip_recording", false);
         tripRecordStatus.setText(recording
-                ? "● Sedang merekam • " + getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .getString("trip_recording_title", "Perjalanan Mochi")
-                : "Tidak ada perjalanan yang sedang direkam.");
+                ? "● Sedang merekam · " + prefs.getString("trip_recording_title", "Perjalanan Mochi")
+                : "Belum ada perekaman aktif.");
+        tripRecordStatus.setTextColor(recording ? activePalette.accent : activePalette.muted);
         tripFinishButton.setVisibility(recording ? View.VISIBLE : View.GONE);
         tripHistoryItems.removeAllViews();
+
         List<TripHistoryStore.Trip> trips = TripHistoryStore.list(this);
         if (trips.isEmpty()) {
-            tripHistoryItems.addView(text("Belum ada trip tersimpan. Setelah perjalanan direkam dan dihentikan, ringkasannya akan muncul di sini.", 11, MUTED, false));
+            LinearLayout empty = card();
+            empty.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
+            TextView glyph = text("⌁", 32, activePalette.accent, true);
+            glyph.setGravity(Gravity.CENTER);
+            empty.addView(glyph);
+            TextView title = text("Belum ada perjalanan", 15, activePalette.text, true);
+            title.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            titleLp.topMargin = dp(6);
+            empty.addView(title, titleLp);
+            TextView detail = text("Mulai navigasi Maps atau ikuti rute GPX. Perjalanan yang dihentikan akan muncul di sini.",
+                    12, activePalette.muted, false);
+            detail.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            detailLp.topMargin = dp(5);
+            empty.addView(detail, detailLp);
+            tripHistoryItems.addView(empty);
             return;
         }
+
         for (TripHistoryStore.Trip trip : trips) {
-            String date = new SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault())
+            String date = new SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault())
                     .format(new Date(trip.startedAt));
             String distance = trip.distanceMeters >= 1000.0
                     ? String.format(Locale.getDefault(), "%.2f km", trip.distanceMeters / 1000.0)
@@ -1009,49 +1060,62 @@ public class MainActivity extends Activity {
             long seconds = Math.max(0L, (trip.finishedAt - trip.startedAt) / 1000L);
             String duration = String.format(Locale.getDefault(), "%d j %02d m",
                     seconds / 3600L, (seconds % 3600L) / 60L);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(11), dp(10), dp(11), dp(10));
-            row.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 13));
-            row.setTag("mochi-trip-row");
-            row.addView(text(trip.title, 13, activePalette.text, true));
-            TextView meta = text(date + "  •  " + distance + "  •  " + duration, 11, MUTED, false);
+
+            LinearLayout row = card();
+            row.setPadding(dp(15), dp(14), dp(15), dp(14));
+            row.addView(text(trip.title, 15, activePalette.text, true));
+            TextView meta = text(date, 12, activePalette.muted, false);
             LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            metaLp.topMargin = dp(4);
+            metaLp.topMargin = dp(5);
             row.addView(meta, metaLp);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.bottomMargin = dp(7);
-            tripHistoryItems.addView(row, rowLp);
+
+            LinearLayout metrics = new LinearLayout(this);
+            metrics.setOrientation(LinearLayout.HORIZONTAL);
+            metrics.setPadding(0, dp(11), 0, 0);
+            metrics.addView(text("⌁  " + distance, 12, activePalette.accent, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            metrics.addView(text("◷  " + duration, 12, activePalette.muted, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(metrics);
+            tripHistoryItems.addView(row);
         }
     }
 
-    private void showOledMode() {
-        LinearLayout panelCard = card();
-        panelCard.addView(sectionTitle("PANEL OLED LENGKAP"));
-        panelCard.addView(text("Panel ekspresi Mochi: katalog wajah, mood, kebutuhan lapar/haus/capek, tombol makan/minum, bermain/istirahat, dan sakelar sistem kebutuhan otomatis.", 12, MUTED, false));
 
-        LinearLayout quick = new LinearLayout(this);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton happy = button("SENANG", false);
-        MaterialButton surprise = button("KAGET", false);
-        MaterialButton sleep = button("TIDUR", false);
-        MaterialButton wake = button("BANGUN", false);
-        quick.addView(happy, new LinearLayout.LayoutParams(0, dp(44), 1));
-        LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, dp(44), 1);
-        q2.leftMargin = dp(5);
-        quick.addView(surprise, q2);
-        LinearLayout.LayoutParams q3 = new LinearLayout.LayoutParams(0, dp(44), 1);
-        q3.leftMargin = dp(5);
-        quick.addView(sleep, q3);
-        LinearLayout.LayoutParams q4 = new LinearLayout.LayoutParams(0, dp(44), 1);
-        q4.leftMargin = dp(5);
-        quick.addView(wake, q4);
-        LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
+
+    private void showOledMode() {
+        LinearLayout control = card();
+        control.addView(sectionTitle("Kontrol cepat"));
+        control.addView(text("Kirim reaksi langsung ke robot. Pastikan status koneksi di beranda sudah aktif.",
+                13, activePalette.muted, false));
+
+        LinearLayout firstRow = new LinearLayout(this);
+        firstRow.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton happy = button("Senang", false);
+        MaterialButton surprise = button("Terkejut", false);
+        firstRow.addView(happy, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams surpriseLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        surpriseLp.leftMargin = dp(8);
+        firstRow.addView(surprise, surpriseLp);
+        LinearLayout.LayoutParams firstLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        quickLp.topMargin = dp(12);
-        panelCard.addView(quick, quickLp);
+        firstLp.topMargin = dp(14);
+        control.addView(firstRow, firstLp);
+
+        LinearLayout secondRow = new LinearLayout(this);
+        secondRow.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton sleep = button("Tidurkan", false);
+        MaterialButton wake = button("Bangunkan", false);
+        secondRow.addView(sleep, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams wakeLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        wakeLp.leftMargin = dp(8);
+        secondRow.addView(wake, wakeLp);
+        LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        secondLp.topMargin = dp(8);
+        control.addView(secondRow, secondLp);
+
         happy.setOnClickListener(v -> {
             playSfx(SFX_HAPPY);
             robotPost("/api/main", "k=senang");
@@ -1071,27 +1135,22 @@ public class MainActivity extends Activity {
             robotPost("/api/aksi", "a=bangun");
             recordCompanionActivity("Mochi dibangunkan");
         });
-
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton refresh = button("MUAT ULANG PANEL", false);
-        MaterialButton guide = button("WIRING & KODE", true);
-        toolbar.addView(refresh, new LinearLayout.LayoutParams(0, dp(44), 1));
-        LinearLayout.LayoutParams guideLp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        guideLp.leftMargin = dp(7);
-        toolbar.addView(guide, guideLp);
-        LinearLayout.LayoutParams toolbarLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        toolbarLp.topMargin = dp(10);
-        panelCard.addView(toolbar, toolbarLp);
-        refresh.setOnClickListener(v -> openOledPanel());
-        guide.setOnClickListener(v -> showGuide());
-        modeContainer.addView(panelCard);
+        modeContainer.addView(control);
 
         addExpressionCatalog();
 
+        LinearLayout panel = card();
+        panel.addView(sectionTitle("Dashboard layar robot"));
+        panel.addView(text("Panel ini terhubung langsung ke halaman kontrol yang disajikan ESP32-C3 melalui Wi-Fi lokal.",
+                12, activePalette.muted, false));
+        MaterialButton refresh = button("Muat ulang dashboard", false);
+        LinearLayout.LayoutParams refreshLp = matchHeight(dp(48));
+        refreshLp.topMargin = dp(12);
+        panel.addView(refresh, refreshLp);
+        refresh.setOnClickListener(v -> openOledPanel());
+
         oledWebView = new WebView(this);
-        oledWebView.setBackgroundColor(Color.WHITE);
+        oledWebView.setBackgroundColor(activePalette.background);
         oledWebView.getSettings().setJavaScriptEnabled(true);
         oledWebView.getSettings().setDomStorageEnabled(true);
         oledWebView.getSettings().setLoadsImagesAutomatically(true);
@@ -1115,136 +1174,168 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                setStatus("Panel OLED Mochi berhasil dibuka di aplikasi.");
+                setStatus("Dashboard Mochi siap digunakan.");
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    setStatus("Panel OLED gagal dimuat. Periksa Wi-Fi Mochi dan tekan Muat Ulang Panel.");
+                    setStatus("Dashboard belum dapat dimuat. Periksa Wi-Fi robot lalu muat ulang.");
                 }
             }
         });
         oledWebView.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_MOVE) {
                 v.getParent().requestDisallowInterceptTouchEvent(true);
-            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+            } else if (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
                 v.getParent().requestDisallowInterceptTouchEvent(false);
             }
             return false;
         });
         LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(660));
-        webLp.bottomMargin = dp(12);
-        modeContainer.addView(oledWebView, webLp);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(620));
+        webLp.topMargin = dp(12);
+        panel.addView(oledWebView, webLp);
+        modeContainer.addView(panel);
         openOledPanel();
     }
 
 
+
+
     private void addExpressionCatalog() {
-        LinearLayout introCard = card();
-        introCard.addView(sectionTitle("GALERI EKSPRESI MOCHI"));
-        introCard.addView(text(
-                "Pilih wajah untuk menampilkan animasi langsung pada OLED. Ada 40 ekspresi aktif yang bisa dipanggil kapan saja; empat perilaku tambahan muncul otomatis saat Mochi mengantuk atau tidur.",
-                12, MUTED, false));
-        MaterialButton random = button("✦  KEJUTKAN AKU — EKSPRESI ACAK", true);
-        LinearLayout.LayoutParams randomLp = matchHeight(dp(44));
-        randomLp.topMargin = dp(10);
-        introCard.addView(random, randomLp);
+        LinearLayout intro = card();
+        intro.addView(sectionTitle("Galeri ekspresi"));
+        intro.addView(text("Pilih reaksi untuk menampilkannya pada OLED. Mochi memiliki 40 ekspresi aktif dan empat perilaku otomatis saat fase istirahat.",
+                13, activePalette.muted, false));
+        MaterialButton random = button("Acak ekspresi", true);
+        LinearLayout.LayoutParams randomLp = matchHeight(dp(50));
+        randomLp.topMargin = dp(14);
+        intro.addView(random, randomLp);
         random.setOnClickListener(v -> {
             robotPost("/api/aksi", "a=acak");
-            setStatus("Mochi sedang memilih ekspresi secara acak!");
+            setStatus("Mochi sedang memilih ekspresi secara acak.");
         });
-        modeContainer.addView(introCard);
+        modeContainer.addView(intro);
 
-        addExpressionGroup("👀  GERAKAN & FOKUS",
+        addExpressionGroup("Gerakan dan fokus",
                 new String[]{"Celingak", "Berpikir", "Penasaran", "Fokus", "Sinis",
                         "Melamun", "Ikuti bola", "Kedip cepat", "Putar mata"},
                 new String[]{"celingak", "mikir", "penasaran", "fokus", "sinis",
                         "melamun", "bola", "kedipcepat", "putarmata"});
-        addExpressionGroup("💗  MOOD & PERASAAN",
-                new String[]{"Senang", "Kaget", "Mata hati", "Bintang", "Ketawa",
+        addExpressionGroup("Mood dan perasaan",
+                new String[]{"Senang", "Terkejut", "Mata hati", "Bintang", "Tertawa",
                         "Malu", "Gugup", "Marah", "Sedih"},
                 new String[]{"senang", "kaget", "cinta", "bintang", "ketawa",
                         "malu", "gugup", "marah", "sedih"});
-        addExpressionGroup("🎭  EKSPRESI LUCU",
+        addExpressionGroup("Ekspresi lucu",
                 new String[]{"Pusing", "Mata X", "Glitch", "Bersin", "Menguap",
                         "Petak umpet", "Loading", "Memindai", "Kedip sebelah"},
                 new String[]{"pusing", "mati", "glitch", "bersin", "menguap",
                         "ngumpet", "loading", "scan", "kedipsebelah"});
-        addExpressionGroup("🧠  MOOD HARIAN",
+        addExpressionGroup("Mood harian",
                 new String[]{"Bingung", "Curiga", "Mager", "Lapar", "Haus"},
                 new String[]{"bingung", "curiga", "mager", "lapar", "haus"});
-        addExpressionGroup("✨  EMOSI & REAKSI",
+        addExpressionGroup("Emosi dan reaksi",
                 new String[]{"Bangga", "Semangat", "Cemas", "Jengkel", "Panik", "Kurang sehat"},
                 new String[]{"bangga", "semangat", "cemas", "jengkel", "panik", "sakit"});
-        addExpressionGroup("⚡  AKSI DINAMIS",
+        addExpressionGroup("Aksi dinamis",
                 new String[]{"Kedip senyum", "Hiperaktif"},
                 new String[]{"kedipsenyum", "hiper"});
         addCompanionTools();
 
-        LinearLayout sleepCard = card();
-        sleepCard.addView(sectionTitle("MODE ISTIRAHAT"));
-        sleepCard.addView(text(
-                "Ekspresi kantuk dan mimpi dipicu lewat pengaturan fase, bukan katalog ekspresi biasa.",
-                12, MUTED, false));
+        LinearLayout rest = card();
+        rest.addView(sectionTitle("Waktu istirahat"));
+        rest.addView(text("Mochi dapat masuk ke fase mengantuk atau tidur secara manual. Gunakan tombol Bangunkan untuk mengembalikan fase aktif.",
+                13, activePalette.muted, false));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton sleepy = button("MULAI MENGANTUK", false);
-        MaterialButton dream = button("MULAI TIDUR", true);
-        row.addView(sleepy, new LinearLayout.LayoutParams(0, dp(44), 1));
-        LinearLayout.LayoutParams dreamLp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        dreamLp.leftMargin = dp(7);
+        MaterialButton sleepy = button("Buat mengantuk", false);
+        MaterialButton dream = button("Mulai tidur", true);
+        row.addView(sleepy, new LinearLayout.LayoutParams(0, dp(50), 1));
+        LinearLayout.LayoutParams dreamLp = new LinearLayout.LayoutParams(0, dp(50), 1);
+        dreamLp.leftMargin = dp(8);
         row.addView(dream, dreamLp);
-        sleepCard.addView(row);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(12);
+        rest.addView(row, rowLp);
         sleepy.setOnClickListener(v -> {
             robotPost("/api/aksi", "a=ngantuk");
-            setStatus("Mochi mulai mengantuk...");
+            setStatus("Mochi mulai mengantuk.");
         });
         dream.setOnClickListener(v -> {
             robotPost("/api/aksi", "a=tidur");
-            setStatus("Mochi sedang beristirahat. Tekan BANGUN untuk membangunkannya.");
+            setStatus("Mochi sedang beristirahat.");
         });
-        modeContainer.addView(sleepCard);
+        modeContainer.addView(rest);
     }
+
+
 
     private void addExpressionGroup(String heading, String[] labels, String[] codes) {
         LinearLayout group = card();
         group.addView(sectionTitle(heading));
-        for (int start = 0; start < labels.length; start += 3) {
+
+        for (int start = 0; start < labels.length; start += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            int end = Math.min(start + 3, labels.length);
+            int end = Math.min(start + 2, labels.length);
             for (int i = start; i < end; i++) {
                 final String label = labels[i];
                 final String code = codes[i];
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.HORIZONTAL);
-                MaterialButton expression = button(label, false);
-                expression.setTextSize(10);
-                expression.setMinHeight(dp(43));
-                cell.addView(expression, new LinearLayout.LayoutParams(0, dp(45), 1));
-                MaterialButton star = button(isFavoriteExpression(code) ? "★" : "☆", false);
-                star.setTextSize(15);
-                LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(42), dp(45));
-                starLp.leftMargin = dp(4);
-                cell.addView(star, starLp);
-                LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(45), 1);
-                if (i > start) item.leftMargin = dp(6);
-                row.addView(cell, item);
+                Chip expression = new Chip(this);
+                expression.setText(label);
+                expression.setTextSize(12);
+                expression.setCheckable(false);
+                expression.setClickable(true);
+                expression.setEnsureMinTouchTargetSize(false);
+                expression.setChipCornerRadius(dp(18));
+                expression.setChipMinHeight(dp(46));
+                expression.setChipBackgroundColor(ColorStateList.valueOf(activePalette.neutralButton));
+                expression.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
+                expression.setChipStrokeWidth(dp(1));
+                expression.setTextColor(activePalette.text);
+                expression.setRippleColor(ColorStateList.valueOf(activePalette.cardStroke));
                 expression.setOnClickListener(v -> playSavedExpression(code));
+                cell.addView(expression, new LinearLayout.LayoutParams(0, dp(46), 1));
+
+                MaterialButton star = button(isFavoriteExpression(code) ? "★" : "☆", false);
+                star.setTextSize(17);
+                star.setPadding(0, 0, 0, 0);
+                star.setContentDescription((isFavoriteExpression(code) ? "Hapus" : "Tambah")
+                        + " " + label + " " + "dari favorit");
+                LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+                starLp.leftMargin = dp(5);
+                cell.addView(star, starLp);
                 star.setOnClickListener(v -> {
                     toggleFavoriteExpression(code);
                     star.setText(isFavoriteExpression(code) ? "★" : "☆");
+                    star.setContentDescription((isFavoriteExpression(code) ? "Hapus" : "Tambah")
+                            + " " + label + " dari favorit");
                 });
+
+                LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                if (i > start) itemLp.leftMargin = dp(8);
+                row.addView(cell, itemLp);
+            }
+            if (end - start == 1) {
+                View spacer = new View(this);
+                row.addView(spacer, new LinearLayout.LayoutParams(0, dp(46), 1));
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.topMargin = dp(5);
+            rowLp.topMargin = dp(8);
             group.addView(row, rowLp);
         }
         modeContainer.addView(group);
     }
+
+
 
 
     private ArrayList<String> readCodeList(String key) {
@@ -1412,40 +1503,48 @@ public class MainActivity extends Activity {
 
     private void addCompanionTools() {
         LinearLayout favorites = card();
-        favorites.addView(sectionTitle("EKSPRESI FAVORIT"));
+        favorites.addView(sectionTitle("Favorit Mochi"));
+        favorites.addView(text("Ekspresi yang kamu simpan untuk dipanggil kembali.", 12,
+                activePalette.muted, false));
         favoriteButtonsContainer = new LinearLayout(this);
         favoriteButtonsContainer.setOrientation(LinearLayout.VERTICAL);
-        favorites.addView(favoriteButtonsContainer);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        favLp.topMargin = dp(10);
+        favorites.addView(favoriteButtonsContainer, favLp);
         modeContainer.addView(favorites);
 
         LinearLayout recent = card();
-        recent.addView(sectionTitle("BARU SAJA DIMAINKAN"));
+        recent.addView(sectionTitle("Baru dimainkan"));
         recentButtonsContainer = new LinearLayout(this);
         recentButtonsContainer.setOrientation(LinearLayout.VERTICAL);
         recent.addView(recentButtonsContainer);
         modeContainer.addView(recent);
 
         LinearLayout timer = card();
-        timer.addView(sectionTitle("TIMER ISTIRAHAT MOCHI"));
-        timer.addView(text("Pilih jeda singkat agar sesi bermain tidak terlalu lama. Timer sederhana ini berjalan selama aplikasi masih aktif.", 11, MUTED, false));
-        restTimerSummary = text("Timer tidak aktif.", 13, 0xFFE9D7BD, true);
-        restTimerSummary.setPadding(0, dp(9), 0, dp(7));
+        timer.addView(sectionTitle("Timer istirahat"));
+        timer.addView(text("Atur jeda singkat untuk mengingatkanmu mengistirahatkan Mochi.",
+                12, activePalette.muted, false));
+        restTimerSummary = text("Timer tidak aktif.", 14, activePalette.text, true);
+        restTimerSummary.setPadding(0, dp(12), 0, dp(8));
         timer.addView(restTimerSummary);
+
         ChipGroup timerChips = new ChipGroup(this);
         timerChips.setSingleSelection(true);
         timerChips.setSelectionRequired(false);
-        timerChips.setChipSpacingHorizontal(dp(7));
-        timerChips.setChipSpacingVertical(dp(6));
+        timerChips.setChipSpacingHorizontal(dp(8));
+        timerChips.setChipSpacingVertical(dp(8));
         int[] options = {5, 10, 15};
         for (int minutes : options) {
             Chip preset = new Chip(this);
-            preset.setText(minutes + " MENIT");
+            preset.setText(minutes + " menit");
             preset.setCheckable(true);
             preset.setClickable(true);
-            preset.setMinHeight(dp(48));
+            preset.setEnsureMinTouchTargetSize(false);
+            preset.setMinHeight(dp(46));
             preset.setChipCornerRadius(dp(18));
             preset.setChipStrokeWidth(dp(1));
-            preset.setChipStrokeColor(ColorStateList.valueOf(activePalette.neutralButtonStroke));
+            preset.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
             preset.setChipBackgroundColor(new ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
                     new int[]{activePalette.accent, activePalette.neutralButton}));
@@ -1457,12 +1556,15 @@ public class MainActivity extends Activity {
                 startRestTimer(minutes);
             });
             timerChips.addView(preset, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         }
-        timer.addView(timerChips);
-        MaterialButton cancel = button("HENTIKAN TIMER", false);
-        LinearLayout.LayoutParams cancelLp = matchHeight(dp(40));
-        cancelLp.topMargin = dp(7);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipsLp.topMargin = dp(10);
+        timer.addView(timerChips, chipsLp);
+        MaterialButton cancel = button("Hentikan timer", false);
+        LinearLayout.LayoutParams cancelLp = matchHeight(dp(48));
+        cancelLp.topMargin = dp(8);
         timer.addView(cancel, cancelLp);
         cancel.setOnClickListener(v -> {
             stopRestTimer();
@@ -1471,25 +1573,32 @@ public class MainActivity extends Activity {
         modeContainer.addView(timer);
 
         LinearLayout journal = card();
-        journal.addView(sectionTitle("JURNAL AKTIVITAS MOCHI"));
-        journalSummary = text("", 11, MUTED, false);
-        journal.addView(journalSummary);
-        MaterialButton clear = button("HAPUS JURNAL", false);
-        LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
-        clearLp.topMargin = dp(9);
+        journal.addView(sectionTitle("Jurnal aktivitas"));
+        journal.addView(text("Catatan lokal dari aktivitas dan ekspresi yang kamu kirim ke Mochi.",
+                12, activePalette.muted, false));
+        journalSummary = text("", 12, activePalette.text, false);
+        LinearLayout.LayoutParams journalLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        journalLp.topMargin = dp(10);
+        journal.addView(journalSummary, journalLp);
+        MaterialButton clear = button("Hapus jurnal", false);
+        LinearLayout.LayoutParams clearLp = matchHeight(dp(48));
+        clearLp.topMargin = dp(12);
         journal.addView(clear, clearLp);
         clear.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
-                .setTitle("Hapus jurnal?")
-                .setMessage("Catatan aktivitas Mochi yang tersimpan di HP akan dihapus.")
-                .setNegativeButton("BATAL", null)
-                .setPositiveButton("HAPUS", (dialog, which) -> {
+                .setTitle("Hapus jurnal aktivitas?")
+                .setMessage("Catatan yang tersimpan secara lokal di ponsel akan dihapus.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus", (dialog, which) -> {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("companion_journal").apply();
                     refreshJournalSummary();
-                    toast("Jurnal dihapus");
+                    toast("Jurnal dihapus.");
                 }).show());
         modeContainer.addView(journal);
         refreshExpressionShortcuts();
     }
+
+
 
     private void openOledPanel() {
         if (oledWebView == null) return;
@@ -1524,43 +1633,52 @@ public class MainActivity extends Activity {
 
     private void showGpxMode() {
         LinearLayout routeCard = card();
-        routeCard.addView(sectionTitle("MAPS VIA GPX"));
-        routeCard.addView(text("Pilih file .gpx dari Download, File, WhatsApp, atau Drive. MOBOT akan memvalidasi dokumen, memuat titik koordinat, dan menampilkan pratinjau rute sebelum GPS dimulai.", 12, MUTED, false));
+        routeCard.addView(sectionTitle("File rute GPX"));
+        routeCard.addView(text("Pilih file .gpx dari penyimpanan ponsel. MOBOT akan memeriksa dokumen dan menampilkan jejak rute sebelum pelacakan dimulai.",
+                13, activePalette.muted, false));
 
-        MaterialButton choose = button("UNGGAH FILE GPX DARI HP", true);
-        routeCard.addView(choose, matchHeight(dp(46)));
+        MaterialButton choose = button("Pilih file GPX", true);
+        LinearLayout.LayoutParams chooseLp = matchHeight(dp(52));
+        chooseLp.topMargin = dp(14);
+        routeCard.addView(choose, chooseLp);
         choose.setOnClickListener(v -> openGpxPicker());
 
         gpxInfo = text(gpxPoints.isEmpty()
-                ? "Belum ada rute. Pilih file GPX terlebih dahulu."
-                : describeGpxRoute(), 12, MUTED, false);
-        gpxInfo.setPadding(0, dp(10), 0, dp(10));
+                ? "Belum ada rute yang dipilih."
+                : describeGpxRoute(), 13, activePalette.text, true);
+        gpxInfo.setPadding(0, dp(14), 0, dp(10));
         routeCard.addView(gpxInfo);
 
         gpxPreview = new GpxPreviewView(this);
         gpxPreview.setRoute(gpxPoints);
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
         routeCard.addView(gpxPreview, previewLp);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton start = button("MULAI IKUTI GPX", true);
-        MaterialButton stop = button("HENTIKAN", false);
-        actions.addView(start, new LinearLayout.LayoutParams(0, dp(46), 1));
-        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(46), 1);
-        stopLp.leftMargin = dp(7);
+        MaterialButton start = button("Mulai ikuti rute", true);
+        MaterialButton stop = button("Hentikan", false);
+        actions.addView(start, new LinearLayout.LayoutParams(0, dp(50), 1));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(50), 1);
+        stopLp.leftMargin = dp(8);
         actions.addView(stop, stopLp);
-        routeCard.addView(actions);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        routeCard.addView(actions, actionsLp);
         start.setOnClickListener(v -> startGpxTracking());
         stop.setOnClickListener(v -> stopGpxTracking());
+        modeContainer.addView(routeCard);
 
         LinearLayout explain = card();
-        explain.addView(sectionTitle("CARA KERJA GPX"));
-        explain.addView(text("Maksimal ukuran file 10 MB. File diproses lokal di HP, bukan diunggah ke server atau disimpan di ESP32. Robot hanya menerima arah kompas, jarak, dan nomor titik berikutnya. Pratinjau berupa garis rute offline, bukan peta jalan. Biarkan aplikasi tetap terbuka saat mengikuti rute.", 12, MUTED, false));
-        modeContainer.addView(routeCard);
+        explain.addView(sectionTitle("Cara kerja GPX"));
+        explain.addView(text("File maksimal 10 MB dan diproses secara lokal di ponsel. Robot menerima arah kompas, jarak, dan nomor titik berikutnya. Pratinjau adalah garis rute offline, bukan peta jalan. Biarkan aplikasi tetap terbuka saat mengikuti rute.",
+                13, activePalette.muted, false));
         modeContainer.addView(explain);
     }
+
+
 
     private void openGpxPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1877,27 +1995,43 @@ public class MainActivity extends Activity {
         bindProcessToNetwork(null);
         modeContainer.removeAllViews();
 
-        LinearLayout head = card();
-        MaterialButton back = button("‹  KEMBALI KE KONTROL OLED", false);
-        head.addView(back, matchHeight(dp(44)));
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialButton back = button("‹", false);
+        back.setTextSize(22);
+        back.setContentDescription("Kembali ke layar ekspresi");
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout title = new LinearLayout(this);
+        title.setOrientation(LinearLayout.VERTICAL);
+        title.setPadding(dp(12), 0, 0, 0);
+        title.addView(text("Panduan perangkat", 20, activePalette.text, true));
+        title.addView(text("Wiring, keselamatan, dan firmware", 12, activePalette.muted, false));
+        header.addView(title);
+        modeContainer.addView(header);
         back.setOnClickListener(v -> showMode("expression"));
-        head.addView(sectionTitle("PANDUAN WIRING MOCHI V2"));
-        head.addView(text("Board: ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Gunakan tegangan 3,3 V dan cocokkan label pin sebelum menyolder.", 12, MUTED, false));
-        MaterialButton copyWiring = button("SALIN DIAGRAM WIRING", false);
-        head.addView(copyWiring, matchHeight(dp(42)));
+
+        LinearLayout head = card();
+        head.addView(sectionTitle("Sebelum memasang kabel"));
+        head.addView(text("Gunakan ESP32-C3 SuperMini dan satu layar OLED SSD1306 128 × 64. Pastikan kabel, tegangan, dan label pin sesuai dengan modul yang kamu miliki.",
+                13, activePalette.muted, false));
+        MaterialButton copyWiring = button("Salin panduan wiring", false);
+        LinearLayout.LayoutParams copyLp = matchHeight(dp(48));
+        copyLp.topMargin = dp(12);
+        head.addView(copyWiring, copyLp);
         copyWiring.setOnClickListener(v -> {
             try {
                 ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(ClipData.newPlainText("MOCHI_WIRING.md", readAsset("MOCHI_WIRING.md")));
-                toast("Diagram wiring disalin");
+                toast("Panduan wiring disalin.");
             } catch (Exception e) {
-                toast("Panduan wiring tidak dapat dibaca");
+                toast("Panduan wiring tidak dapat dibaca.");
             }
         });
         modeContainer.addView(head);
 
         LinearLayout oled = card();
-        oled.addView(sectionTitle("OLED SSD1306 128 × 64  •  I²C"));
+        oled.addView(sectionTitle("Sambungan OLED · I²C"));
         addWire(oled, "VCC", "3V3");
         addWire(oled, "GND", "GND");
         addWire(oled, "SDA", "GPIO 0");
@@ -1905,76 +2039,85 @@ public class MainActivity extends Activity {
         modeContainer.addView(oled);
 
         LinearLayout caution = card();
-        caution.addView(sectionTitle("CATATAN PEMASANGAN"));
-        caution.addView(text("• Satukan GND ESP32 dan OLED.\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\n• Periksa pinout clone ESP32-C3 dan urutan label pada modul OLED sebelum menyolder.\n• Firmware mencoba alamat I²C 0x3C dan 0x3D.", 12, MUTED, false));
+        caution.addView(sectionTitle("Perhatikan keselamatan"));
+        caution.addView(text("• Satukan GND ESP32 dan OLED.\\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\\n• Periksa pinout board dan urutan label OLED sebelum menyolder.\\n• Firmware mencoba alamat I²C 0x3C dan 0x3D.",
+                13, activePalette.muted, false));
         modeContainer.addView(caution);
 
         LinearLayout code = card();
-        code.addView(sectionTitle("FIRMWARE LENGKAP"));
-        code.addView(text("Source firmware yang sama dengan paket build MOBOT ini disertakan di dalam aplikasi sebagai MochiRobot_v2.ino.", 12, MUTED, false));
+        code.addView(sectionTitle("Firmware lengkap"));
+        code.addView(text("Kode firmware yang sama dengan paket build MOBOT tersedia di dalam aplikasi.",
+                13, activePalette.muted, false));
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton show = button("TAMPILKAN KODE", true);
-        MaterialButton copy = button("SALIN KODE", false);
-        actions.addView(show, new LinearLayout.LayoutParams(0, dp(46), 1));
-        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(46), 1);
-        copyLp.leftMargin = dp(8);
-        actions.addView(copy, copyLp);
+        MaterialButton show = button("Tampilkan kode", true);
+        MaterialButton copy = button("Salin kode", false);
+        actions.addView(show, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams copyButtonLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        copyButtonLp.leftMargin = dp(8);
+        actions.addView(copy, copyButtonLp);
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsLp.topMargin = dp(10);
+        actionsLp.topMargin = dp(12);
         code.addView(actions, actionsLp);
 
-        TextView codeView = text("", 10, 0xFFE0E5EF, false);
+        TextView codeView = text("", 11, activePalette.text, false);
         codeView.setTypeface(Typeface.MONOSPACE);
         codeView.setTextIsSelectable(true);
-        codeView.setPadding(dp(10), dp(10), dp(10), dp(10));
-        codeView.setBackground(roundRect(0xFF10141C, 0xFF353D4B, 10));
+        codeView.setPadding(dp(14), dp(14), dp(14), dp(14));
+        codeView.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 18));
         codeView.setVisibility(View.GONE);
         LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(420));
-        codeLp.topMargin = dp(10);
+        codeLp.topMargin = dp(12);
         code.addView(codeView, codeLp);
 
         show.setOnClickListener(v -> {
             if (codeView.getVisibility() == View.VISIBLE) {
                 codeView.setVisibility(View.GONE);
-                show.setText("TAMPILKAN KODE");
+                show.setText("Tampilkan kode");
             } else {
-                String source = getFirmware();
-                codeView.setText(source == null ? "File firmware tidak dapat dibaca." : source);
+                String firmware = getFirmware();
+                codeView.setText(firmware == null ? "File firmware tidak dapat dibaca." : firmware);
                 codeView.setVisibility(View.VISIBLE);
-                show.setText("SEMBUNYIKAN KODE");
+                show.setText("Sembunyikan kode");
             }
         });
         copy.setOnClickListener(v -> {
-            String source = getFirmware();
-            if (source == null) {
-                toast("File firmware tidak tersedia");
+            String firmware = getFirmware();
+            if (firmware == null) {
+                toast("File firmware tidak tersedia.");
                 return;
             }
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            clipboard.setPrimaryClip(ClipData.newPlainText("MochiRobot_v2.ino", source));
-            toast("Kode firmware disalin");
+            clipboard.setPrimaryClip(ClipData.newPlainText("MochiRobot_v2.ino", firmware));
+            toast("Kode firmware disalin.");
         });
         modeContainer.addView(code);
     }
+
+
 
     private void addWire(LinearLayout parent, String from, String to) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        TextView left = text(from, 13, MUTED, false);
-        TextView right = text(to, 13, Color.WHITE, true);
+        row.setPadding(0, dp(10), 0, dp(10));
+        TextView left = text(from, 13, activePalette.muted, false);
+        TextView right = text(to, 14, activePalette.text, true);
         right.setGravity(Gravity.RIGHT);
-        row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(left, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(right, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         parent.addView(row);
         View line = new View(this);
-        line.setBackgroundColor(0xFF303846);
-        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        line.setBackgroundColor(activePalette.cardStroke);
+        parent.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
     }
+
+
 
     private String getFirmware() {
         if (firmwareCache != null) return firmwareCache;
