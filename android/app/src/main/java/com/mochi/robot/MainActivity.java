@@ -1,7 +1,6 @@
 package com.mochi.robot;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -49,6 +48,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -281,34 +286,70 @@ public class MainActivity extends Activity {
     private void promptPetNameIfNeeded(boolean allowCancel) {
         String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString("pet_name", "");
         if (!allowCancel && saved != null && !saved.trim().isEmpty()) return;
-        EditText nameInput = new EditText(this);
-        nameInput.setSingleLine(true);
-        nameInput.setHint("Contoh: Mochi, Miko, Boba...");
-        nameInput.setText(allowCancel ? getPetName() : "");
-        nameInput.setSelectAllOnFocus(true);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(allowCancel ? "Ganti nama pet" : "Kenalan dulu dengan pet-mu!")
-                .setMessage("Berikan nama untuk robot companion kamu. Nama ini disimpan di HP ini.")
-                .setView(nameInput)
-                .setPositiveButton("SIMPAN", (d, which) -> {
-                    String value = nameInput.getText().toString().trim();
-                    if (value.isEmpty()) value = "Mochi";
-                    if (value.length() > 20) value = value.substring(0, 20).trim();
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", value).apply();
-                    if (petGreeting != null) petGreeting.setText("Halo, aku " + value + "!");
-                    recordCompanionActivity("Nama pet diatur • " + value);
-                    setStatus("Senang berkenalan dengan " + value + "!");
-                })
-                .setNegativeButton(allowCancel ? "BATAL" : "LEWATI", (d, which) -> {
-                    if (!allowCancel) {
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", "Mochi").apply();
-                        if (petGreeting != null) petGreeting.setText("Halo, aku Mochi!");
-                        setStatus("Nama pet bisa diganti kapan saja dari profil.");
-                    }
-                })
-                .create();
-        dialog.setOnShowListener(d -> nameInput.requestFocus());
+
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(24), dp(14), dp(24), dp(24));
+        sheet.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 28));
+
+        View handle = new View(this);
+        handle.setBackground(roundRect(activePalette.cardStroke, activePalette.cardStroke, 20));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(34), dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(18);
+        sheet.addView(handle, handleLp);
+
+        TextView title = text(allowCancel ? "Ganti nama pet" : "Kenalan dulu dengan pet-mu!",
+                19, activePalette.text, true);
+        title.setPadding(0, 0, 0, dp(7));
+        sheet.addView(title);
+        TextView description = text(
+                "Berikan nama untuk robot companion kamu. Nama ini disimpan di HP ini.",
+                13, activePalette.muted, false);
+        description.setPadding(0, 0, 0, dp(12));
+        sheet.addView(description);
+
+        TextInputLayout nameField = inputField(allowCancel ? getPetName() : "",
+                "Contoh: Mochi, Miko, Boba...");
+        EditText nameInput = nameField.getEditText();
+        if (nameInput != null) nameInput.setSelectAllOnFocus(true);
+        sheet.addView(nameField);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton cancel = button(allowCancel ? "BATAL" : "LEWATI", false);
+        MaterialButton save = button("SIMPAN", true);
+        actions.addView(cancel, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        saveLp.leftMargin = dp(8);
+        actions.addView(save, saveLp);
+        sheet.addView(actions);
+
+        cancel.setOnClickListener(v -> {
+            if (!allowCancel) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", "Mochi").apply();
+                if (petGreeting != null) petGreeting.setText("Halo, aku Mochi!");
+                setStatus("Nama pet bisa diganti kapan saja dari profil.");
+            }
+            dialog.dismiss();
+        });
+        save.setOnClickListener(v -> {
+            String value = nameInput == null ? "" : nameInput.getText().toString().trim();
+            if (value.isEmpty()) value = "Mochi";
+            if (value.length() > 20) value = value.substring(0, 20).trim();
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pet_name", value).apply();
+            if (petGreeting != null) petGreeting.setText("Halo, aku " + value + "!");
+            recordCompanionActivity("Nama pet diatur • " + value);
+            setStatus("Senang berkenalan dengan " + value + "!");
+            dialog.dismiss();
+        });
+
+        dialog.setContentView(sheet);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        if (nameInput != null) nameInput.requestFocus();
     }
 
     private void initSoundButton() {
@@ -575,9 +616,10 @@ public class MainActivity extends Activity {
 
         LinearLayout connection = card();
         connection.addView(sectionTitle("KONEKSI ROBOT"));
-        hostInput = input(getSharedPreferences(PREFS, MODE_PRIVATE)
+        TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString("robot_host", "192.168.4.1"), "Alamat robot, contoh 192.168.4.1");
-        connection.addView(hostInput);
+        hostInput = hostField.getEditText();
+        connection.addView(hostField);
         MaterialButton connect = button("UJI KONEKSI KE MOCHI", true);
         connection.addView(connect, matchHeight(dp(46)));
         connect.setOnClickListener(v -> testRobotConnection());
@@ -682,11 +724,16 @@ public class MainActivity extends Activity {
             MaterialButton target = (MaterialButton) view;
             styleMaterialButton(target, activePalette.neutralButton, activePalette.text,
                     activePalette.neutralButtonStroke, 24);
-        } else if ("mochi-input".equals(tag) && view instanceof EditText) {
+        } else if ("mochi-input-field".equals(tag) && view instanceof TextInputLayout) {
+            TextInputLayout field = (TextInputLayout) view;
+            field.setBoxBackgroundColor(activePalette.input);
+            field.setBoxStrokeColor(activePalette.inputStroke);
+            field.setDefaultHintTextColor(ColorStateList.valueOf(activePalette.muted));
+            field.setHintTextColor(ColorStateList.valueOf(activePalette.accent));
+        } else if ("mochi-input-text".equals(tag) && view instanceof EditText) {
             EditText edit = (EditText) view;
             edit.setTextColor(activePalette.text);
             edit.setHintTextColor(activePalette.muted);
-            edit.setBackground(roundRect(activePalette.input, activePalette.inputStroke, 12));
         } else if ("mochi-section-title".equals(tag) && view instanceof TextView) {
             ((TextView) view).setTextColor(activePalette.accent);
         } else if ("mochi-hero".equals(tag)) {
@@ -750,8 +797,9 @@ public class MainActivity extends Activity {
     private void showNavigationMode() {
         LinearLayout navCard = card();
         navCard.addView(sectionTitle("NAVIGASI GOOGLE MAPS"));
-        destinationInput = input("", "Masukkan alamat atau nama tempat tujuan");
-        navCard.addView(destinationInput);
+        TextInputLayout destinationField = inputField("", "Masukkan alamat atau nama tempat tujuan");
+        destinationInput = destinationField.getEditText();
+        navCard.addView(destinationField);
         TextView note = text(
                 "Google Maps berjalan di HP. Petunjuk belokan tidak dibaca otomatis oleh aplikasi Mochi; gunakan tab Maps GPX untuk mengirim arah dari file GPX ke OLED.",
                 12, MUTED, false);
@@ -853,7 +901,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
         clearLp.topMargin = dp(10);
         history.addView(clear, clearLp);
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+        clear.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Hapus riwayat perjalanan?")
                 .setMessage("Semua file perjalanan yang sudah selesai dan berumur maksimal 30 hari akan dihapus dari HP ini. Perekaman yang sedang berjalan tidak dihentikan.")
                 .setNegativeButton("BATAL", null)
@@ -1312,23 +1360,43 @@ public class MainActivity extends Activity {
         restTimerSummary = text("Timer tidak aktif.", 13, 0xFFE9D7BD, true);
         restTimerSummary.setPadding(0, dp(9), 0, dp(7));
         timer.addView(restTimerSummary);
-        LinearLayout timerButtons = new LinearLayout(this);
-        timerButtons.setOrientation(LinearLayout.HORIZONTAL);
+        ChipGroup timerChips = new ChipGroup(this);
+        timerChips.setSingleSelection(true);
+        timerChips.setSelectionRequired(false);
+        timerChips.setChipSpacingHorizontal(dp(7));
+        timerChips.setChipSpacingVertical(dp(6));
         int[] options = {5, 10, 15};
-        for (int i = 0; i < options.length; i++) {
-            final int minutes = options[i];
-            MaterialButton start = button(minutes + " MENIT", false);
-            LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, dp(42), 1);
-            if (i > 0) item.leftMargin = dp(6);
-            timerButtons.addView(start, item);
-            start.setOnClickListener(v -> startRestTimer(minutes));
+        for (int minutes : options) {
+            Chip preset = new Chip(this);
+            preset.setText(minutes + " MENIT");
+            preset.setCheckable(true);
+            preset.setClickable(true);
+            preset.setMinHeight(dp(48));
+            preset.setChipCornerRadius(dp(18));
+            preset.setChipStrokeWidth(dp(1));
+            preset.setChipStrokeColor(ColorStateList.valueOf(activePalette.neutralButtonStroke));
+            preset.setChipBackgroundColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accent, activePalette.neutralButton}));
+            preset.setTextColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accentOn, activePalette.text}));
+            preset.setOnClickListener(v -> {
+                preset.setChecked(true);
+                startRestTimer(minutes);
+            });
+            timerChips.addView(preset, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         }
-        timer.addView(timerButtons);
+        timer.addView(timerChips);
         MaterialButton cancel = button("HENTIKAN TIMER", false);
         LinearLayout.LayoutParams cancelLp = matchHeight(dp(40));
         cancelLp.topMargin = dp(7);
         timer.addView(cancel, cancelLp);
-        cancel.setOnClickListener(v -> stopRestTimer());
+        cancel.setOnClickListener(v -> {
+            stopRestTimer();
+            timerChips.clearCheck();
+        });
         modeContainer.addView(timer);
 
         LinearLayout journal = card();
@@ -1339,7 +1407,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams clearLp = matchHeight(dp(40));
         clearLp.topMargin = dp(9);
         journal.addView(clear, clearLp);
-        clear.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+        clear.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Hapus jurnal?")
                 .setMessage("Catatan aktivitas Mochi yang tersimpan di HP akan dihapus.")
                 .setNegativeButton("BATAL", null)
@@ -1913,7 +1981,7 @@ public class MainActivity extends Activity {
                 + "PERANGKAT\nESP32-C3 SuperMini • OLED SSD1306 128×64 I²C\n"
                 + "SDA GPIO0 • SCL GPIO1 • VCC 3V3\n\n"
                 + "Catatan: data favorit dan jurnal tersimpan di HP. Nilai lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama proses aplikasi masih aktif.";
-        new android.app.AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("Tentang Mochi Buddy")
                 .setMessage(message)
                 .setPositiveButton("TUTUP", null)
@@ -2342,24 +2410,37 @@ public class MainActivity extends Activity {
         return view;
     }
 
-    private EditText input(String value, String hint) {
-        EditText edit = new EditText(this);
+    private TextInputLayout inputField(String value, String hint) {
+        int fill = activePalette == null ? 0xFF202735 : activePalette.input;
+        int outline = activePalette == null ? 0xFF465164 : activePalette.inputStroke;
+        int foreground = activePalette == null ? Color.WHITE : activePalette.text;
+        int muted = activePalette == null ? 0xFF909AAA : activePalette.muted;
+
+        TextInputLayout field = new TextInputLayout(this);
+        field.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        field.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
+        field.setBoxBackgroundColor(fill);
+        field.setBoxStrokeColor(outline);
+        field.setDefaultHintTextColor(ColorStateList.valueOf(muted));
+        field.setHintTextColor(ColorStateList.valueOf(activePalette == null ? 0xFF79D9B8 : activePalette.accent));
+        field.setHint(hint);
+        field.setTag("mochi-input-field");
+
+        TextInputEditText edit = new TextInputEditText(this);
         edit.setSingleLine(true);
         edit.setText(value);
-        edit.setHint(hint);
-        edit.setTextColor(activePalette == null ? Color.WHITE : activePalette.text);
-        edit.setHintTextColor(activePalette == null ? 0xFF909AAA : activePalette.muted);
+        edit.setTextColor(foreground);
         edit.setTextSize(14);
-        edit.setPadding(dp(12), dp(4), dp(12), dp(4));
-        edit.setBackground(roundRect(
-                activePalette == null ? 0xFF202735 : activePalette.input,
-                activePalette == null ? 0xFF465164 : activePalette.inputStroke, 11));
-        edit.setTag("mochi-input");
+        edit.setPadding(dp(12), dp(12), dp(12), dp(12));
+        edit.setTag("mochi-input-text");
+        field.addView(edit, new TextInputLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(9);
-        edit.setLayoutParams(lp);
-        return edit;
+        field.setLayoutParams(lp);
+        return field;
     }
 
     private MaterialButton button(String label, boolean primary) {
