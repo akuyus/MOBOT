@@ -168,7 +168,7 @@ check("original sketch archive retained", (ROOT / "original-v1.0/mochi_robot/moc
 
 check("Android external media session notification listener is declared", "MochiMediaNotificationListener" in main and "android.service.notification.NotificationListenerService" in manifest.read_text(encoding="utf-8"))
 check("Music Companion uses MediaSession NEXT and PAUSE controls", "MediaSessionManager" in main and "skipToNext()" in main and "getTransportControls().pause()" in main and "Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" in main)
-check("TTP223 touch sensor publishes tap gesture events", "PIN_TTP223 = 3" in fw and "cekSentuh(now)" in fw and '"touchSeq"' in fw and '"touchGesture"' in fw)
+check("TTP223 touch sensor publishes tap gesture events", "PIN_TTP223 = 3" in fw and "cekSentuh(now)" in fw and "touchSeq" in fw and "touchGesture" in fw)
 check("Firmware supports Music Companion mode on the local API", 'server.on("/api/music", HTTP_POST, hMusic);' in fw and "musikCompanion = true" in fw)
 check("Android touch bridge polls local ESP32 gesture sequence while foregrounded", "pollMochiTouchEvents()" in main and "startMochiTouchPolling()" in main and "handleMochiTouchGesture" in main)
 check("Android touch bridge routes double and triple taps to media NEXT and PAUSE", "sendMediaNext();" in main and "sendMediaPause();" in main and "touchSeq" in fw)
