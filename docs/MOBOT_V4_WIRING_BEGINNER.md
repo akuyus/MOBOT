@@ -114,3 +114,10 @@ Susunan yang disarankan:
 - Modul charger dan regulator diletakkan dekat port USB agar jalur arus tinggi pendek.
 
 Jangan menekan, melubangi, atau menekuk pouch Li-ion. Dimensi akhir harus mengikuti ukuran aktual setiap breakout; lakukan mock-up karton sebelum membuat casing.
+
+
+### Baterai cadangan DS3231
+Periksa jenis baterai cadangan yang didukung breakout DS3231. Sebagian modul memiliki resistor/diode pengisi untuk sel **LIR2032 yang dapat diisi ulang**. Jangan memasang CR2032 non-rechargeable pada modul yang masih mengalirkan arus pengisian. Gunakan LIR2032 bila rangkaian pengisian memang disediakan, atau pilih breakout tanpa rangkaian charge jika ingin CR2032.
+
+### Arus saat deep-sleep
+Deep-sleep menonaktifkan CPU/Wi-Fi, tetapi tidak otomatis memutus seluruh beban. Regulator buck-boost, RTC, TTP223, MicroSD, OLED, dan amplifier dapat tetap mengambil arus. Untuk standby panjang, ukur arus total dan pertimbangkan load-switch untuk memutus rail OLED/SD/amplifier selama tidur. Jangan memakai angka arus deep-sleep chip sebagai estimasi seluruh robot.
