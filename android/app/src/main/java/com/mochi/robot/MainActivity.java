@@ -522,7 +522,7 @@ public class MainActivity extends Activity {
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setPadding(dp(10), 0, 0, 0);
-        brand.addView(text("MOBOT", 18, activePalette.text, true));
+        brand.addView(text("Mochi Buddy", 18, activePalette.text, true));
         brand.addView(text("Your Little Travel Buddy", 10, activePalette.muted, false));
         appBar.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
