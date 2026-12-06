@@ -177,6 +177,7 @@ check("Cloud one-time pairing uses HTTPS root CA validation", 'server.on("/api/c
 check("Cloud command polling and device status updates exist", "loopCloud(now)" in fw and "/api/device/command/" in fw and "/api/device/status/" in fw)
 check("ESP32-C3 firmware build uses the 3MB Huge APP partition", "PartitionScheme=huge_app" in workflow)
 check("DS3231 clock driver initializes and NTP sync runs while connected", "ds3231Begin();" in fw and "ds3231SyncNtp(now);" in fw and "ds3231ReadTime" in fw and "ds3231WriteTime" in fw)
+check("DS3231 Alarm1 scheduling stores Cloud weekly alarm rules locally", "rtcProgramAlarm1" in fw and "jadwalkanAlarmBerikutnya" in fw and "simpanAlarmCloud" in fw and 'route == "/api/alarm"' in fw)
 print(f"STATIC CHECKS PASSED: {len(checks)}")
 for item in checks: print(" -", item)
 print("NOTE: Static checks are not Android compilation or physical hardware testing.")
