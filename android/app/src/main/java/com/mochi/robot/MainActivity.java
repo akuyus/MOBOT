@@ -161,6 +161,16 @@ public class MainActivity extends Activity {
     private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
+    private volatile boolean touchPollBusy = false;
+    private boolean touchPollActive = false;
+    private long lastTouchSequence = -1L;
+    private final Runnable touchPollLoop = new Runnable() {
+        @Override public void run() {
+            if (!touchPollActive) return;
+            pollMochiTouchEvents();
+            mainHandler.postDelayed(this, 900L);
+        }
+    };
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -1238,6 +1248,20 @@ public class MainActivity extends Activity {
         refreshMediaLp.topMargin = dp(8);
         musicCard.addView(refreshMedia, refreshMediaLp);
         refreshMedia.setOnClickListener(v -> mediaTrack.setText(describeActiveMediaSession()));
+        LinearLayout robotMusicActions = new LinearLayout(this);
+        robotMusicActions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton robotHeadphones = button("Mochi pakai headphone", true);
+        MaterialButton robotNormal = button("Mode biasa", false);
+        robotMusicActions.addView(robotHeadphones, new LinearLayout.LayoutParams(0, dp(46), 1));
+        LinearLayout.LayoutParams robotNormalLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        robotNormalLp.leftMargin = dp(7);
+        robotMusicActions.addView(robotNormal, robotNormalLp);
+        LinearLayout.LayoutParams robotMusicLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        robotMusicLp.topMargin = dp(8);
+        musicCard.addView(robotMusicActions, robotMusicLp);
+        robotHeadphones.setOnClickListener(v -> setRobotMusicMode(true));
+        robotNormal.setOnClickListener(v -> setRobotMusicMode(false));
         modeContainer.addView(musicCard);
         mediaTrack.setText(describeActiveMediaSession());
 
@@ -2199,6 +2223,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        startMochiTouchPolling();
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
         android.content.SharedPreferences tripPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (tripPrefs.getBoolean("trip_recording", false)
@@ -2211,6 +2236,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        stopMochiTouchPolling();
         stopGpxLocationUpdates();
         super.onPause();
     }
@@ -2448,6 +2474,79 @@ public class MainActivity extends Activity {
         host = host.replace("http://", "").replace("https://", "");
         while (host.endsWith("/")) host = host.substring(0, host.length() - 1);
         return host.isEmpty() ? "192.168.4.1" : host;
+    }
+
+    private void startMochiTouchPolling() {
+        if (touchPollActive) return;
+        touchPollActive = true;
+        lastTouchSequence = -1L;
+        mainHandler.post(touchPollLoop);
+    }
+
+    private void stopMochiTouchPolling() {
+        touchPollActive = false;
+        mainHandler.removeCallbacks(touchPollLoop);
+    }
+
+    private void setRobotMusicMode(boolean enabled) {
+        robotPost("/api/music", "mode=" + (enabled ? "headphones" : "normal"));
+        setStatus(enabled
+                ? "Music Companion aktif di Mochi. Putar musik pada HP untuk mulai."
+                : "Mochi kembali ke ekspresi biasa.");
+    }
+
+    private void pollMochiTouchEvents() {
+        if (touchPollBusy) return;
+        touchPollBusy = true;
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String host = getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .getString("robot_host", "192.168.4.1");
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) return;
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/info"));
+                connection.setConnectTimeout(1800);
+                connection.setReadTimeout(1800);
+                connection.setRequestMethod("GET");
+                int responseCode = connection.getResponseCode();
+                if (responseCode < 200 || responseCode >= 300) return;
+                StringBuilder response = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+                JSONObject info = new JSONObject(response.toString());
+                long sequence = info.optLong("touchSeq", -1L);
+                int gesture = info.optInt("touchGesture", 0);
+                boolean music = info.optInt("music", 0) == 1;
+                if (sequence < 0) return;
+                if (lastTouchSequence < 0) {
+                    lastTouchSequence = sequence;
+                } else if (sequence != lastTouchSequence) {
+                    lastTouchSequence = sequence;
+                    runOnUiThread(() -> handleMochiTouchGesture(gesture, music));
+                }
+            } catch (Exception ignored) {
+                // Wi-Fi can be disconnected, or an older firmware may not expose touchSeq yet.
+            } finally {
+                if (connection != null) connection.disconnect();
+                touchPollBusy = false;
+            }
+        });
+    }
+
+    private void handleMochiTouchGesture(int gesture, boolean music) {
+        if (gesture == 1) {
+            recordCompanionActivity("Mochi merasakan sentuhan");
+            toast("Mochi merasakan elusanmu 💚");
+        } else if (music && gesture == 2) {
+            sendMediaNext();
+        } else if (music && gesture >= 3) {
+            sendMediaPause();
+        }
     }
 
     private boolean hasMediaNotificationAccess() {
