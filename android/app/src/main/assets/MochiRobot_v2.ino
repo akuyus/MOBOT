@@ -2073,7 +2073,8 @@ void ds3231SyncNtp(uint32_t now) {
   if (epoch <= 1700000000) return;
   if (rtcReady && ds3231WriteTime(epoch)) {
     tNtpSync = now;
-    Serial.println("Jam DS3231 disinkronkan dari NTP.");
+    jadwalkanAlarmBerikutnya();
+    Serial.println("Jam DS3231 disinkronkan dari NTP; jadwal alarm diperbarui.");
   }
 }
 
