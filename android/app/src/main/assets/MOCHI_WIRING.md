@@ -13,10 +13,15 @@ Catatan:
 - Satukan GND OLED dan ESP32-C3.
 - Pastikan modul kompatibel dengan 3,3 V sebelum menyambungkan.
 - Firmware mencoba alamat I²C 0x3C dan 0x3D.
+- Wi-Fi rumah menggunakan radio STA; hotspot pemulihan tetap aktif dalam mode AP+STA.
+- SSID dan kata sandi router disimpan pada Preferences/NVS ESP32, tidak ditampilkan kembali oleh API pengaturan.
+- Atur Wi-Fi rumah dari aplikasi saat HP tersambung ke hotspot pemulihan Mochi.
+- Setelah Wi-Fi rumah tersimpan, radio tidak dimatikan oleh timer idle agar koneksi jaringan tetap tersedia.
 
-Koneksi HP:
-- Sambungkan Android ke hotspot Mochi-XXXX.
-- Alamat robot 192.168.4.1, sandi bawaan mochi1234 jika belum diubah.
+Koneksi HP pertama kali:
+- Sambungkan Android ke hotspot pemulihan mobo.
+- Kata sandi awal firmware lama: 12121212 (segera ganti melalui pengaturan hotspot setelah setup).
+- Alamat konfigurasi robot: 192.168.4.1.
 - Pilih tetap terhubung meski jaringan Wi-Fi tidak memiliki internet.
 
 Tiga bagian aplikasi:
