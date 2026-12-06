@@ -86,6 +86,9 @@ ESP32 membuat hotspot `mobo` di `192.168.4.1` dengan sandi `12121212`. Pada boot
 
 ## Build dan pemasangan
 
+Firmware v4 menggunakan partition **Huge APP (3 MB, tanpa OTA)** untuk board ESP32-C3 dengan flash 4 MB. Pilih `Tools > Partition Scheme > Huge APP (3MB No OTA/1MB SPIFFS)` sebelum flash. Pastikan ukuran flash board dari datasheet/flash ID; flash update selanjutnya melalui USB.
+
+
 Saat pertama dibuka, aplikasi meminta nama pet. Pengaturan dan riwayat tetap lokal di HP.
 
 Intro animasi dipersingkat menjadi kurang dari 3 detik dan avatar menggunakan ilustrasi native agar tidak mengunduh gambar eksternal. Workflow **Build MOBOT** berjalan melalui GitHub Actions pada push ke `main`. Unduh artifact `MOBOT-debug-apk` dari run terbaru yang sukses. APK dipasang pada Android, bukan iPhone.
