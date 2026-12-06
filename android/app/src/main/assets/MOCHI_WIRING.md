@@ -17,6 +17,8 @@ Catatan:
 - SSID dan kata sandi router disimpan pada Preferences/NVS ESP32, tidak ditampilkan kembali oleh API pengaturan.
 - Atur Wi-Fi rumah dari aplikasi saat HP tersambung ke hotspot pemulihan Mochi.
 - Setelah Wi-Fi rumah tersimpan, radio tidak dimatikan oleh timer idle agar koneksi jaringan tetap tersedia.
+- Pastikan router menyediakan jaringan 2,4 GHz; ESP32-C3 tidak dapat bergabung ke Wi-Fi 5 GHz.
+- Untuk akses luar rumah, buat kode pada dashboard Mochi Cloud lalu masukkan dari aplikasi Android. Pairing memerlukan koneksi internet aktif pada STA rumah.
 
 Koneksi HP pertama kali:
 - Sambungkan Android ke hotspot pemulihan mobo.
