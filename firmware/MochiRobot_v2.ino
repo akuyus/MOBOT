@@ -2188,7 +2188,7 @@ bool simpanAlarmCloud(JsonDocument &incoming) {
   return true;
 }
 
-void cekSentuh(uint32_t now) {void cekSentuh(uint32_t now) {
+void cekSentuh(uint32_t now) {
   bool raw = digitalRead(PIN_TTP223) == HIGH;
   if (raw != sentuhRaw) {
     sentuhRaw = raw;
