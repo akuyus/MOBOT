@@ -110,6 +110,10 @@ const uint32_t WAKTU_KETUK_MS = 420;
 bool rtcReady = false;
 bool ntpStarted = false;
 uint32_t tNtpSync = 0;
+String alarmStore = "[]";
+String alarmRingtoneId = "builtin-1";
+time_t nextAlarmEpoch = 0;
+bool alarmAktif = false;
 bool musikCompanion = false;
 bool sentuhRaw = false, sentuhStabil = false;
 uint32_t tSentuhRaw = 0, tSentuhTerakhir = 0;
@@ -1306,6 +1310,8 @@ void muatPengaturan() {
   snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", cloudId.c_str());
   snprintf(cloudToken, sizeof cloudToken, "%s", cloudTk.c_str());
   modeDaya = prefs.getUChar("pwr", 1);
+  alarmStore = prefs.getString("alrm", "[]");
+  nextAlarmEpoch = (time_t)prefs.getULong64("nxtAl", 0);
 }
 
 void simpanPengaturan() {
@@ -1723,6 +1729,7 @@ bool jalankanCloudCommand(const String &route, const String &body) {
     else return false;
     return true;
   }
+  if (route == "/api/alarm") return simpanAlarmCloud(doc);
   if (route == "/api/power") {
     String mode = doc["mode"] | "balanced";
     if (mode == "responsive") modeDaya = 0;
@@ -2060,6 +2067,117 @@ void ds3231SyncNtp(uint32_t now) {
     tNtpSync = now;
     Serial.println("Jam DS3231 disinkronkan dari NTP.");
   }
+}
+
+bool rtcAlarm1Flag() {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom((uint8_t)0x68, (uint8_t)1) != 1) return false;
+  uint8_t status = (uint8_t)Wire.read();
+  return (status & 0x01) != 0;
+}
+
+void rtcClearAlarm1Flag() {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom((uint8_t)0x68, (uint8_t)1) != 1) return;
+  uint8_t status = (uint8_t)Wire.read();
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  Wire.write((uint8_t)(status & (uint8_t)~0x01));
+  Wire.endTransmission();
+}
+
+void rtcProgramAlarm1(time_t epoch) {
+  struct tm value;
+  localtime_r(&epoch, &value);
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x07);
+  Wire.write(dsDecToBcd(0)); // seconds
+  Wire.write(dsDecToBcd((uint8_t)value.tm_min));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_hour));
+  Wire.write((uint8_t)(0x40 | dsDecToBcd((uint8_t)(value.tm_wday + 1))); // day-of-week match
+  Wire.endTransmission();
+
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0E);
+  Wire.write((uint8_t)0x05); // INTCN + A1IE
+  Wire.endTransmission();
+  rtcClearAlarm1Flag();
+}
+
+bool jadwalkanAlarmBerikutnya() {
+  if (!rtcReady) return false;
+  time_t nowEpoch = 0;
+  if (!ds3231ReadTime(nowEpoch)) return false;
+  struct tm nowLocal;
+  localtime_r(&nowEpoch, &nowLocal);
+  JsonDocument alarmDoc;
+  if (deserializeJson(alarmDoc, alarmStore)) return false;
+  JsonArray alarms = alarmDoc.as<JsonArray>();
+  time_t best = 0;
+  String bestTone = "builtin-1";
+
+  for (JsonObject alarm : alarms) {
+    if (!(alarm["enabled"] | false)) continue;
+    String alarmTime = alarm["time"] | "";
+    if (alarmTime.length() != 5 || alarmTime[2] != ':') continue;
+    int hour = alarmTime.substring(0, 2).toInt();
+    int minute = alarmTime.substring(3, 5).toInt();
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) continue;
+    JsonArray days = alarm["days"].as<JsonArray>();
+    if (days.isNull() || days.size() == 0) continue;
+
+    for (int offset = 0; offset <= 7; offset++) {
+      struct tm candidate = nowLocal;
+      candidate.tm_mday += offset;
+      candidate.tm_hour = hour;
+      candidate.tm_min = minute;
+      candidate.tm_sec = 0;
+      candidate.tm_isdst = -1;
+      time_t candidateEpoch = mktime(&candidate);
+      struct tm candidateLocal;
+      localtime_r(&candidateEpoch, &candidateLocal);
+      bool matchesDay = false;
+      for (JsonVariant day : days) {
+        if (day.as<int>() == candidateLocal.tm_wday) { matchesDay = true; break; }
+      }
+      if (matchesDay && candidateEpoch > nowEpoch && (!best || candidateEpoch < best)) {
+        best = candidateEpoch;
+        bestTone = alarm["ringtoneId"] | "builtin-1";
+      }
+    }
+  }
+
+  nextAlarmEpoch = best;
+  alarmRingtoneId = bestTone;
+  prefs.putULong64("nxtAl", (uint64_t)nextAlarmEpoch);
+  if (best) rtcProgramAlarm1(best);
+  return best != 0;
+}
+
+bool simpanAlarmCloud(JsonDocument &incoming) {
+  String id = incoming["id"] | "";
+  if (!id.length()) return false;
+  JsonDocument allDoc;
+  if (deserializeJson(allDoc, alarmStore)) return false;
+  JsonArray all = allDoc.as<JsonArray>();
+  int found = -1;
+  for (size_t i = 0; i < all.size(); i++) {
+    if ((String)(all[i]["id"] | "") == id) { found = (int)i; break; }
+  }
+  if (incoming["delete"] | false) {
+    if (found >= 0) all.remove((size_t)found);
+  } else if (found >= 0) {
+    all[(size_t)found].set(incoming.as<JsonObject>());
+  } else {
+    JsonObject item = all.add<JsonObject>();
+    item.set(incoming.as<JsonObject>());
+  }
+  serializeJson(allDoc, alarmStore);
+  prefs.putString("alrm", alarmStore);
+  jadwalkanAlarmBerikutnya();
+  return true;
 }
 
 void cekSentuh(uint32_t now) {void cekSentuh(uint32_t now) {
