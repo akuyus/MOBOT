@@ -94,6 +94,14 @@ const int PIN_SCL    = 1;   // OLED SCL
 const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
 const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
 
+const int PIN_TTP223 = 3;   // TTP223 active-high
+const uint32_t WAKTU_KETUK_MS = 420;
+bool musikCompanion = false;
+bool sentuhRaw = false, sentuhStabil = false;
+uint32_t tSentuhRaw = 0, tSentuhTerakhir = 0;
+uint8_t jumlahKetuk = 0, gesturSentuh = 0;
+uint32_t urutanSentuh = 0;
+
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 uint8_t kebutuhanLapar=18, kebutuhanHaus=14, kebutuhanCapek=8;
 bool mochiMarah=false, kebutuhanKotor=false;
@@ -385,6 +393,15 @@ void gambarWajah(uint32_t now) {
   else if(cfg.petAktif && kebutuhanHaus>=70) pesan="HAUS - BERI MINUM";
   else if(cfg.petAktif && kebutuhanCapek>=75) pesan="CAPEK - ISTIRAHAT";
   if(pesan){oled.fillRect(0,55,128,9,SSD1306_BLACK);oled.setTextSize(1);oled.setTextColor(SSD1306_WHITE);oled.setCursor(1,56);oled.print(pesan);}
+  if (musikCompanion) {
+    oled.drawLine(24,17,26,10,SSD1306_WHITE); oled.drawLine(26,10,34,5,SSD1306_WHITE);
+    oled.drawLine(34,5,48,3,SSD1306_WHITE); oled.drawLine(48,3,80,3,SSD1306_WHITE);
+    oled.drawLine(80,3,94,5,SSD1306_WHITE); oled.drawLine(94,5,102,10,SSD1306_WHITE);
+    oled.drawLine(102,10,104,17,SSD1306_WHITE);
+    oled.fillRoundRect(17,17,9,20,3,SSD1306_WHITE);
+    oled.fillRoundRect(102,17,9,20,3,SSD1306_WHITE);
+    oled.setTextSize(1); oled.setTextColor(SSD1306_WHITE); oled.setCursor(111,0); oled.print("♫");
+  }
   tampilkanBilaBerubah();
 }
 
@@ -1383,10 +1400,10 @@ void hInfo() {                                        // status ringkas, dipangg
     sisa = total > lewat ? total - lewat : 0;
   }
   char b[512]; Buf j(b, sizeof b);
-  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"ssid\":\"",
+  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"touchSeq\":%lu,\"touchGesture\":%u,\"music\":%u,\"ssid\":\"",
       VERSI,(int)fase,efekAktif>=0?EFEK[efekAktif].kode:"",nAntri,sisa,(int)WiFi.softAPgetStationNum(),
       cfg.petAktif?1:0,(unsigned)kebutuhanLapar,(unsigned)kebutuhanHaus,(unsigned)kebutuhanCapek,mochiMarah?1:0,
-      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal);
+      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal,(unsigned long)urutanSentuh,(unsigned)gesturSentuh,musikCompanion?1u:0u);
   j.aman(cfg.ssid); j.f("\"}");
   kirimJson(b);
 }
@@ -1542,6 +1559,25 @@ void hGpx() {
   kirimJson("{\"ok\":true}");
 }
 
+void hMusic() {
+  sentuhWifi();
+  String mode = server.arg("mode");
+  if (mode == "headphones") {
+    musikCompanion = true;
+    interaksi();
+    const char *reaksi[] = {"senang", "kedipsenyum", "melamun"};
+    mulaiEfekSegera(undiReaksi(reaksi, 3));
+  } else if (mode == "normal") {
+    musikCompanion = false;
+    interaksi();
+  } else {
+    galatJson(400, "mode musik");
+    return;
+  }
+  hashLayar = 0;
+  kirimJson(musikCompanion ? "{\"ok\":true,\"music\":1}" : "{\"ok\":true,\"music\":0}");
+}
+
 void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
   sentuhWifi();
   String a = server.arg("a");
@@ -1576,6 +1612,7 @@ void siapkanRute() {
   server.on("/api/aksi", HTTP_POST, hAksi);
   server.on("/api/rawat", HTTP_POST, hRawat);
   server.on("/api/gpx", HTTP_POST, hGpx);
+  server.on("/api/music", HTTP_POST, hMusic);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
   server.onNotFound(hTidakAda);
@@ -1735,6 +1772,36 @@ void cekSerial(uint32_t now) {
   if (angka >= 0 && sejak(now, tAngka) > 400) { interaksi(); antrikanEfek(angka); angka = -1; }   // tanpa Enter pun jalan
 }
 
+void cekSentuh(uint32_t now) {
+  bool raw = digitalRead(PIN_TTP223) == HIGH;
+  if (raw != sentuhRaw) {
+    sentuhRaw = raw;
+    tSentuhRaw = now;
+  }
+  if (sentuhStabil != sentuhRaw && sejak(now, tSentuhRaw) >= 40) {
+    sentuhStabil = sentuhRaw;
+    if (sentuhStabil) {
+      if (jumlahKetuk < 3) jumlahKetuk++;
+      tSentuhTerakhir = now;
+    }
+  }
+  if (jumlahKetuk && sejak(now, tSentuhTerakhir) >= WAKTU_KETUK_MS) {
+    uint8_t ketuk = jumlahKetuk;
+    jumlahKetuk = 0;
+    gesturSentuh = ketuk >= 3 ? 3 : (ketuk == 2 ? 2 : 1);
+    urutanSentuh++;
+    if (ketuk == 1) {
+      interaksi();
+      const char *reaksi[] = {"senang", "kedipsenyum", "ketawa", "semangat"};
+      mulaiEfekSegera(undiReaksi(reaksi, 4));
+    } else if (!musikCompanion) {
+      interaksi();
+      mulaiEfekSegera(idxKaget);
+    }
+    hashLayar = 0;
+  }
+}
+
 // ======================= 16. SETUP + LOOP =======================
 void setup() {
   if (CPU_MHZ) setCpuFrequencyMhz(CPU_MHZ);           // hemat arus; harus paling awal sebelum WiFi/I2C dipakai
@@ -1742,6 +1809,8 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, HIGH);                        // LED mati
   pinMode(PIN_TOMBOL, INPUT_PULLUP);
+  pinMode(PIN_TTP223, INPUT_PULLDOWN);
+  sentuhRaw = sentuhStabil = digitalRead(PIN_TTP223) == HIGH;
 
   muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
@@ -1777,6 +1846,7 @@ void loop() {
   uint32_t now = kini;
   cekTombol(now);
   cekSerial(now);
+  cekSentuh(now);
   cekKebutuhan(now);
   cekMoodMarah(now);
   cekFase(now);
