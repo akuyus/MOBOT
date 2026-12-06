@@ -37,6 +37,12 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
+import com.google.android.material.shape.ShapeAppearanceModel;
+import com.google.android.material.shape.MaterialShapeDrawable;
+import com.google.android.material.shape.CornerFamily;
+import com.google.android.material.navigation.NavigationBarView;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import android.view.Menu;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
@@ -89,6 +95,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
+    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4;
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
@@ -131,6 +138,8 @@ public class MainActivity extends Activity {
     private Runnable restTimerTick;
     private long restTimerEnd = 0L;
     private LinearLayout modeContainer;
+    private BottomNavigationView bottomNavigation;
+    private boolean internalNavSelection = false;
     private MaterialButton expressionTab;
     private MaterialButton mapsTab;
     private MaterialButton gpxTab;
@@ -471,6 +480,40 @@ public class MainActivity extends Activity {
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(activePalette.background);
 
+        // Material 3 top app bar.
+        LinearLayout appBar = new LinearLayout(this);
+        appBar.setGravity(Gravity.CENTER_VERTICAL);
+        appBar.setOrientation(LinearLayout.HORIZONTAL);
+        appBar.setPadding(dp(20), dp(10), dp(20), dp(8));
+
+        AvatarView avatar = new AvatarView(this);
+        appBar.addView(avatar, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setPadding(dp(12), 0, 0, 0);
+        brand.addView(text("Mochi Buddy", 21, activePalette.text, true));
+        brand.addView(text("Teman robotmu", 12, activePalette.muted, false));
+        appBar.addView(brand, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        themeToggle = new ThemeToggleView(this);
+        themeToggle.setLightMode(lightMode, false);
+        themeToggle.setOnClickListener(v -> toggleTheme());
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(58), dp(40));
+        themeLp.leftMargin = dp(6);
+        appBar.addView(themeToggle, themeLp);
+
+        soundButton = button("♫", false);
+        soundButton.setTextSize(19);
+        soundButton.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        soundLp.leftMargin = dp(8);
+        appBar.addView(soundButton, soundLp);
+        initSoundButton();
+        soundButton.setOnClickListener(v -> toggleSound());
+        shell.addView(appBar);
+
         ScrollView scroll = new ScrollView(this);
         mainScroll = scroll;
         scroll.setFillViewport(true);
@@ -479,191 +522,155 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(14), dp(20), dp(24));
+        page.setPadding(dp(20), dp(8), dp(20), dp(24));
         scroll.addView(page);
 
-        // Compact Material 3 top app bar.
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-
-        AvatarView avatar = new AvatarView(this);
-        header.addView(avatar, new LinearLayout.LayoutParams(dp(50), dp(50)));
-
-        LinearLayout heading = new LinearLayout(this);
-        heading.setOrientation(LinearLayout.VERTICAL);
-        heading.setPadding(dp(12), 0, 0, 0);
-        heading.addView(text("Mochi Buddy", 21, activePalette.text, true));
-        heading.addView(text("ROBOT COMPANION", 10, activePalette.muted, true));
-        header.addView(heading, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        themeToggle = new ThemeToggleView(this);
-        themeToggle.setLightMode(lightMode, false);
-        themeToggle.setOnClickListener(v -> toggleTheme());
-        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(58), dp(40));
-        themeLp.leftMargin = dp(5);
-        header.addView(themeToggle, themeLp);
-
-        soundButton = button("♫", false);
-        soundButton.setTextSize(18);
-        soundButton.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        soundLp.leftMargin = dp(7);
-        header.addView(soundButton, soundLp);
-        initSoundButton();
-        soundButton.setOnClickListener(v -> toggleSound());
-        page.addView(header);
-
-        // Tonal hero card makes Mochi the visual focus of the home screen.
-        MaterialCardView hero = new MaterialCardView(this);
-        hero.setTag("mochi-material-hero");
-        hero.setCardBackgroundColor(activePalette.neutralButton);
-        hero.setStrokeColor(activePalette.neutralButton);
-        hero.setStrokeWidth(0);
-        hero.setRadius(dp(30));
-        hero.setCardElevation(0);
-        hero.setUseCompatPadding(false);
-
+        // Friendly companion hero with the animated Mochi illustration.
+        LinearLayout hero = card();
+        hero.setTag("mochi-hero-card");
         LinearLayout heroContent = new LinearLayout(this);
-        heroContent.setGravity(Gravity.CENTER_VERTICAL);
         heroContent.setOrientation(LinearLayout.HORIZONTAL);
-        heroContent.setPadding(dp(18), dp(17), dp(10), dp(17));
-
-        LinearLayout heroCopy = new LinearLayout(this);
-        heroCopy.setOrientation(LinearLayout.VERTICAL);
-        heroCopy.addView(text("TEMAN DIGITALMU", 10, activePalette.accent, true));
-        petGreeting = text("Halo, aku " + getPetName() + "!", 21, activePalette.text, true);
-        petGreeting.setPadding(0, dp(5), 0, dp(5));
-        heroCopy.addView(petGreeting);
-        heroCopy.addView(text("Siap menemani ekspresi, perawatan, dan petualanganmu.",
-                12, activePalette.muted, false));
-        heroContent.addView(heroCopy, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        MochiMascotView mascot = new MochiMascotView(this);
-        heroContent.addView(mascot, new LinearLayout.LayoutParams(dp(112), dp(120)));
-        hero.addView(heroContent);
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+        heroContent.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(text("Teman kecil,\\npetualangan besar.", 24, activePalette.text, true));
+        TextView greeting = text("Halo, aku " + getPetName() + ". Yuk mulai!", 13,
+                activePalette.muted, false);
+        LinearLayout.LayoutParams greetingLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLp.topMargin = dp(18);
-        heroLp.bottomMargin = dp(22);
-        page.addView(hero, heroLp);
+        greetingLp.topMargin = dp(9);
+        copy.addView(greeting, greetingLp);
+        heroContent.addView(copy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        MochiMascotView mascot = new MochiMascotView(this);
+        heroContent.addView(mascot, new LinearLayout.LayoutParams(dp(126), dp(132)));
+        hero.addView(heroContent);
+        page.addView(hero);
 
-        TextView connectionHeading = text("Hubungkan perangkat", 18, activePalette.text, true);
-        connectionHeading.setPadding(0, 0, 0, dp(3));
-        page.addView(connectionHeading);
-        TextView connectionSubheading = text(
-                "Pastikan HP dan Mochi berada di jaringan Wi-Fi yang sama.",
-                12, activePalette.muted, false);
-        connectionSubheading.setPadding(0, 0, 0, dp(12));
-        page.addView(connectionSubheading);
-
+        // Connection is a first-class setup surface, not a small footer field.
         LinearLayout connection = card();
-        connection.addView(sectionTitle("KONEKSI ROBOT"));
+        connection.addView(sectionTitle("Koneksi robot"));
+        connection.addView(text("Sambungkan ponsel ke Wi-Fi Mochi untuk mengirim ekspresi dan perawatan.",
+                13, activePalette.muted, false));
         TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getString("robot_host", "192.168.4.1"), "Alamat robot · 192.168.4.1");
+                .getString("robot_host", "192.168.4.1"), "Alamat robot");
         hostInput = hostField.getEditText();
-        connection.addView(hostField);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hostLp.topMargin = dp(14);
+        connection.addView(hostField, hostLp);
+
         MaterialButton connect = button("Uji koneksi", true);
-        connection.addView(connect, matchHeight(dp(48)));
+        LinearLayout.LayoutParams connectLp = matchHeight(dp(52));
+        connectLp.topMargin = dp(3);
+        connection.addView(connect, connectLp);
         connect.setOnClickListener(v -> testRobotConnection());
 
-        robotText = text("Belum terhubung", 13, activePalette.muted, true);
-        robotText.setPadding(0, dp(10), 0, dp(2));
+        robotText = text("Belum terhubung", 14, activePalette.text, true);
+        robotText.setPadding(0, dp(12), 0, dp(2));
         connection.addView(robotText);
-        networkHint = text(
-                "Wi-Fi mobo · sandi 12121212. Status “Tanpa internet” adalah normal.",
-                11, activePalette.muted, false);
-        networkHint.setPadding(0, dp(3), 0, 0);
+        networkHint = text("Wi-Fi Mochi: mobo · kata sandi awal: 12121212",
+                12, activePalette.muted, false);
+        networkHint.setPadding(0, dp(2), 0, 0);
         connection.addView(networkHint);
-        deviceSummary = text("Ringkasan perangkat akan muncul setelah koneksi berhasil.",
-                11, activePalette.muted, false);
-        deviceSummary.setPadding(0, dp(9), 0, 0);
+        deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
+                12, activePalette.muted, false);
+        deviceSummary.setPadding(0, dp(10), 0, 0);
         connection.addView(deviceSummary);
         page.addView(connection);
 
-        LinearLayout profileCard = card();
-        profileCard.addView(sectionTitle("TENTANG MOCHI"));
-        profileCard.addView(text(
-                "Teman robot berbasis ESP32-C3 untuk ekspresi, perawatan virtual, navigasi, dan catatan perjalanan.",
-                12, activePalette.muted, false));
-        MaterialButton about = button("Lihat fitur & perangkat", false);
-        LinearLayout.LayoutParams aboutLp = matchHeight(dp(44));
-        aboutLp.topMargin = dp(12);
-        profileCard.addView(about, aboutLp);
+        LinearLayout features = card();
+        features.addView(sectionTitle("Yang bisa kamu lakukan"));
+        LinearLayout featureGrid = new LinearLayout(this);
+        featureGrid.setOrientation(LinearLayout.VERTICAL);
+        String[][] featureRows = {
+                {"Ekspresi", "Pilih 40+ ekspresi dan lihat Mochi bereaksi"},
+                {"Navigasi", "Buka Google Maps atau ikuti rute GPX"},
+                {"Perawatan", "Pantau mood dan kebutuhan virtual Mochi"},
+                {"Kenangan", "Simpan dan lihat riwayat perjalanan"}
+        };
+        for (String[] item : featureRows) {
+            LinearLayout feature = new LinearLayout(this);
+            feature.setOrientation(LinearLayout.VERTICAL);
+            feature.setPadding(dp(13), dp(12), dp(13), dp(12));
+            feature.setBackground(roundRect(activePalette.innerCard, activePalette.innerCard, 18));
+            feature.addView(text(item[0], 14, activePalette.text, true));
+            TextView detail = text(item[1], 12, activePalette.muted, false);
+            LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            detailLp.topMargin = dp(3);
+            feature.addView(detail, detailLp);
+            LinearLayout.LayoutParams featureLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            featureLp.bottomMargin = dp(8);
+            featureGrid.addView(feature, featureLp);
+        }
+        features.addView(featureGrid);
+        MaterialButton about = button("Tentang perangkat dan aplikasi", false);
+        LinearLayout.LayoutParams aboutLp = matchHeight(dp(48));
+        aboutLp.topMargin = dp(7);
+        features.addView(about, aboutLp);
         about.setOnClickListener(v -> showAppProfile());
         MaterialButton renamePet = button("Ganti nama Mochi", false);
-        LinearLayout.LayoutParams renameLp = matchHeight(dp(44));
+        LinearLayout.LayoutParams renameLp = matchHeight(dp(48));
         renameLp.topMargin = dp(7);
-        profileCard.addView(renamePet, renameLp);
+        features.addView(renamePet, renameLp);
         renamePet.setOnClickListener(v -> promptPetNameIfNeeded(true));
-        page.addView(profileCard);
+        page.addView(features);
 
         modeContainer = new LinearLayout(this);
         modeContainer.setOrientation(LinearLayout.VERTICAL);
         page.addView(modeContainer);
 
-        statusText = text("Siap. Pilih salah satu dunia Mochi.", 12, activePalette.muted, false);
-        statusText.setPadding(dp(4), dp(10), dp(4), dp(4));
+        statusText = text("Siap menemani Mochi.", 12, activePalette.muted, false);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setPadding(dp(8), dp(10), dp(8), dp(4));
         page.addView(statusText);
 
         shell.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        // Persistent destination bar, rather than a second row of oversized tabs.
-        MaterialCardView navigationCard = new MaterialCardView(this);
-        navigationCard.setTag("mochi-material-navigation");
-        navigationCard.setCardBackgroundColor(activePalette.card);
-        navigationCard.setStrokeColor(activePalette.cardStroke);
-        navigationCard.setStrokeWidth(dp(1));
-        navigationCard.setRadius(dp(26));
-        navigationCard.setCardElevation(dp(2));
-        navigationCard.setUseCompatPadding(false);
-
-        LinearLayout navigation = new LinearLayout(this);
-        navigation.setOrientation(LinearLayout.HORIZONTAL);
-        navigation.setPadding(dp(5), dp(5), dp(5), dp(5));
-
-        expressionTab = button("Beranda", true);
-        mapsTab = button("Maps", false);
-        gpxTab = button("GPX", false);
-        historyTab = button("Riwayat", false);
-        expressionTab.setContentDescription("Beranda dan ekspresi Mochi");
-        mapsTab.setContentDescription("Navigasi Google Maps");
-        gpxTab.setContentDescription("Rute Maps GPX");
-        historyTab.setContentDescription("Riwayat perjalanan");
-
-        MaterialButton[] destinations = {
-                expressionTab, mapsTab, gpxTab, historyTab
-        };
-        for (MaterialButton destination : destinations) {
-            destination.setTextSize(10);
-            destination.setMinHeight(dp(52));
-            destination.setInsetTop(0);
-            destination.setInsetBottom(0);
-            navigation.addView(destination, new LinearLayout.LayoutParams(0,
-                    dp(54), 1));
-        }
-        navigationCard.addView(navigation);
-        LinearLayout.LayoutParams navigationLp = new LinearLayout.LayoutParams(
+        // Real Material 3 bottom navigation with the selected-item indicator.
+        bottomNavigation = new BottomNavigationView(this);
+        bottomNavigation.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED);
+        bottomNavigation.setItemHorizontalTranslationEnabled(false);
+        bottomNavigation.setItemActiveIndicatorEnabled(true);
+        Menu menu = bottomNavigation.getMenu();
+        menu.add(Menu.NONE, NAV_HOME, 0, "Mochi")
+                .setIcon(android.R.drawable.ic_menu_myplaces);
+        menu.add(Menu.NONE, NAV_MAPS, 1, "Maps")
+                .setIcon(android.R.drawable.ic_menu_directions);
+        menu.add(Menu.NONE, NAV_GPX, 2, "GPX")
+                .setIcon(android.R.drawable.ic_menu_mapmode);
+        menu.add(Menu.NONE, NAV_HISTORY, 3, "Riwayat")
+                .setIcon(android.R.drawable.ic_menu_recent_history);
+        applyNavigationTheme();
+        bottomNavigation.setOnItemSelectedListener(item -> {
+            if (internalNavSelection) return true;
+            if (item.getItemId() == NAV_HOME) showMode("expression");
+            else if (item.getItemId() == NAV_MAPS) showMode("navigation");
+            else if (item.getItemId() == NAV_GPX) showMode("gpx");
+            else if (item.getItemId() == NAV_HISTORY) showMode("history");
+            return true;
+        });
+        bottomNavigation.setSelectedItemId(NAV_HOME);
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        navigationLp.leftMargin = dp(14);
-        navigationLp.rightMargin = dp(14);
-        navigationLp.topMargin = dp(5);
-        navigationLp.bottomMargin = dp(10);
-        shell.addView(navigationCard, navigationLp);
-
-        expressionTab.setOnClickListener(v -> showMode("expression"));
-        mapsTab.setOnClickListener(v -> showMode("navigation"));
-        gpxTab.setOnClickListener(v -> showMode("gpx"));
-        historyTab.setOnClickListener(v -> showMode("history"));
+        navLp.leftMargin = dp(12);
+        navLp.rightMargin = dp(12);
+        navLp.topMargin = dp(4);
+        navLp.bottomMargin = dp(8);
+        shell.addView(bottomNavigation, navLp);
 
         rootLayout.addView(shell, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(rootLayout);
         applyWindowTheme();
     }
+
+
+
+
 
     private void toggleTheme() {
         lightMode = !lightMode;
@@ -707,24 +714,21 @@ public class MainActivity extends Activity {
     private void applyThemeToView(View view) {
         if (view == null || activePalette == null) return;
         Object tag = view.getTag();
-        if ("mochi-card".equals(tag)) {
-            view.setBackground(roundRect(activePalette.card, activePalette.cardStroke, 24));
-        } else if ("mochi-tab-selected".equals(tag) && view instanceof MaterialButton) {
-            MaterialButton target = (MaterialButton) view;
-            styleMaterialButton(target, activePalette.accent, activePalette.accentOn,
-                    activePalette.accent, 20);
-        } else if ("mochi-tab-idle".equals(tag) && view instanceof MaterialButton) {
-            MaterialButton target = (MaterialButton) view;
-            styleMaterialButton(target, activePalette.neutralButton, activePalette.text,
-                    activePalette.neutralButton, 20);
+        if ("mochi-card".equals(tag) || "mochi-hero-card".equals(tag)) {
+            MaterialShapeDrawable surface = new MaterialShapeDrawable(
+                    ShapeAppearanceModel.builder()
+                            .setAllCorners(CornerFamily.ROUNDED, dp("mochi-hero-card".equals(tag) ? 32 : 26))
+                            .build());
+            surface.setFillColor(ColorStateList.valueOf(
+                    "mochi-hero-card".equals(tag) ? activePalette.neutralButton : activePalette.card));
+            surface.setStroke(dp(1), activePalette.cardStroke);
+            view.setBackground(surface);
         } else if ("mochi-primary-button".equals(tag) && view instanceof MaterialButton) {
-            MaterialButton target = (MaterialButton) view;
-            styleMaterialButton(target, activePalette.accent, activePalette.accentOn,
-                    activePalette.accent, 20);
+            styleMaterialButton((MaterialButton) view, activePalette.accent,
+                    activePalette.accentOn, activePalette.accent, 20);
         } else if ("mochi-neutral-button".equals(tag) && view instanceof MaterialButton) {
-            MaterialButton target = (MaterialButton) view;
-            styleMaterialButton(target, activePalette.neutralButton, activePalette.text,
-                    activePalette.neutralButton, 20);
+            styleMaterialButton((MaterialButton) view, activePalette.neutralButton,
+                    activePalette.text, activePalette.cardStroke, 20);
         } else if ("mochi-input-field".equals(tag) && view instanceof TextInputLayout) {
             TextInputLayout field = (TextInputLayout) view;
             field.setBoxBackgroundColor(activePalette.input);
@@ -736,27 +740,86 @@ public class MainActivity extends Activity {
             edit.setTextColor(activePalette.text);
             edit.setHintTextColor(activePalette.muted);
         } else if ("mochi-section-title".equals(tag) && view instanceof TextView) {
-            ((TextView) view).setTextColor(activePalette.accent);
-        } else if ("mochi-hero".equals(tag)) {
-            GradientDrawable hero = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{activePalette.innerCard, activePalette.card});
-            hero.setCornerRadius(dp(22));
-            hero.setStroke(dp(1), activePalette.cardStroke);
-            view.setBackground(hero);
+            ((TextView) view).setTextColor(activePalette.text);
         } else if ("mochi-avatar".equals(tag) || "mochi-photo-frame".equals(tag)) {
-            view.setBackground(roundRect(activePalette.innerCard, activePalette.accent, 18));
+            view.setBackground(roundRect(activePalette.innerCard, activePalette.accent, 22));
         } else if ("mochi-trip-row".equals(tag)) {
-            view.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 13));
+            view.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
         } else if (view instanceof TextView && tag instanceof Integer) {
             ((TextView) view).setTextColor(resolveThemeTextColor((Integer) tag));
         }
         if (view instanceof GpxPreviewView) ((GpxPreviewView) view).invalidate();
-        if (view instanceof ThemeToggleView) view.invalidate();
-        if (view instanceof ModeThemeView) ((ModeThemeView) view).invalidate();
+        if (view instanceof ThemeToggleView) ((ThemeToggleView) view).invalidate();
+        if (view instanceof BottomNavigationView) applyNavigationTheme();
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) applyThemeToView(group.getChildAt(i));
         }
+    }
+
+
+
+    private void applyNavigationTheme() {
+        if (bottomNavigation == null || activePalette == null) return;
+        bottomNavigation.setBackgroundColor(activePalette.card);
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        int[] iconColors = new int[]{activePalette.accent, activePalette.muted};
+        int[] textColors = new int[]{activePalette.text, activePalette.muted};
+        bottomNavigation.setItemIconTintList(new ColorStateList(states, iconColors));
+        bottomNavigation.setItemTextColor(new ColorStateList(states, textColors));
+        bottomNavigation.setItemActiveIndicatorColor(
+                ColorStateList.valueOf(activePalette.neutralButton));
+        bottomNavigation.setItemRippleColor(
+                ColorStateList.valueOf(activePalette.neutralButtonStroke));
+        bottomNavigation.setItemActiveIndicatorEnabled(true);
+    }
+
+    private void addModeHeader(String mode) {
+        String title, subtitle, icon;
+        if ("navigation".equals(mode)) {
+            title = "Jelajahi bersama Mochi";
+            subtitle = "Masukkan tujuan dan lanjutkan perjalanan di Google Maps.";
+            icon = "⌖";
+        } else if ("gpx".equals(mode)) {
+            title = "Ikuti jalur pilihanmu";
+            subtitle = "Impor file GPX, lihat jejaknya, lalu aktifkan panduan GPS.";
+            icon = "↗";
+        } else if ("history".equals(mode)) {
+            title = "Kenangan perjalanan";
+            subtitle = "Semua perjalanan yang tersimpan ada di satu tempat.";
+            icon = "◷";
+        } else {
+            title = "Ekspresi Mochi";
+            subtitle = "Pilih mood, rawat kebutuhan, dan lihat reaksinya.";
+            icon = "☺";
+        }
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(2), dp(5), dp(2), dp(18));
+
+        TextView glyph = text(icon, 27, activePalette.accent, true);
+        glyph.setGravity(Gravity.CENTER);
+        glyph.setBackground(roundRect(activePalette.neutralButton,
+                activePalette.neutralButton, 22));
+        header.addView(glyph, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(14), 0, 0, 0);
+        copy.addView(text(title, 21, activePalette.text, true));
+        TextView description = text(subtitle, 12, activePalette.muted, false);
+        LinearLayout.LayoutParams descriptionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        descriptionLp.topMargin = dp(4);
+        copy.addView(description, descriptionLp);
+        header.addView(copy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        modeContainer.addView(header);
     }
 
     private void showMode(String mode) {
@@ -765,29 +828,33 @@ public class MainActivity extends Activity {
         activePalette = paletteForMode(mode);
         showingGuide = false;
         bindProcessToNetwork(null);
-        if (expressionTab != null) {
-            styleTab(expressionTab, "expression".equals(mode));
-            styleTab(mapsTab, "navigation".equals(mode));
-            styleTab(gpxTab, "gpx".equals(mode));
-            styleTab(historyTab, "history".equals(mode));
-        }
+
         if (modeContainer == null) return;
         modeContainer.removeAllViews();
         modeContainer.setAlpha(0f);
-        modeContainer.setTranslationY(dp(10));
+        modeContainer.setTranslationY(dp(8));
         if (mainScroll != null) mainScroll.setBackgroundColor(activePalette.background);
         if (rootLayout != null) rootLayout.setBackgroundColor(activePalette.background);
-        getWindow().setStatusBarColor(activePalette.statusBar);
-        getWindow().setNavigationBarColor(activePalette.background);
-        modeContainer.addView(new ModeThemeView(this, mode), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(154)));
+        applyWindowTheme();
+        applyNavigationTheme();
+
+        int destinationId = "navigation".equals(mode) ? NAV_MAPS
+                : "gpx".equals(mode) ? NAV_GPX
+                : "history".equals(mode) ? NAV_HISTORY : NAV_HOME;
+        if (bottomNavigation != null && bottomNavigation.getSelectedItemId() != destinationId) {
+            internalNavSelection = true;
+            bottomNavigation.setSelectedItemId(destinationId);
+            internalNavSelection = false;
+        }
+
+        addModeHeader(mode);
         if ("expression".equals(mode)) showOledMode();
         else if ("navigation".equals(mode)) showNavigationMode();
         else if ("gpx".equals(mode)) showGpxMode();
         else showHistoryMode();
+
         applyThemeToView(rootLayout);
-        applyWindowTheme();
-        modeContainer.animate().alpha(1f).translationY(0f).setDuration(230).start();
+        modeContainer.animate().alpha(1f).translationY(0f).setDuration(220).start();
         if (!previousMode.equals(mode)) {
             if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
             else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
@@ -795,6 +862,8 @@ public class MainActivity extends Activity {
             else playSfx(SFX_THEME_EXPRESSION);
         }
     }
+
+
 
     private void showNavigationMode() {
         LinearLayout navCard = card();
