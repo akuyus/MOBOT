@@ -26,7 +26,7 @@ Nama launcher: **Mochi Buddy**
 Versi aplikasi: **3.0.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
-Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
+Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Kontrol lokal tidak memerlukan akun; kontrol jarak jauh opsional menggunakan akun Mochi Cloud dan token khusus perangkat.
 
 
 ## Design system
@@ -82,9 +82,16 @@ Riwayat trip bersifat lokal di perangkat, tidak diunggah ke cloud. Akurasi jarak
 - Jika kata sandi router berubah, sambungkan ke hotspot pemulihan lalu masukkan kredensial baru.
 - Hotspot awal pada firmware lama menggunakan sandi `12121212`; ganti sandi hotspot melalui panel firmware setelah instalasi.
 
-## Kontrol cloud
+## Kontrol jarak jauh melalui Mochi Cloud
 
-Dashboard pairing Mochi Cloud tersedia di https://mochi-cloud-j0k9iu.v2.appdeploy.ai/. Dashboard ini sudah menyediakan login dan kode pairing. **Relay perintah cloud belum diaktifkan pada firmware dan aplikasi Android dalam perubahan ini**; kontrol yang tersedia pada tahap ini masih melalui jaringan lokal. Jangan menganggap dashboard pairing sebagai kontrol jarak jauh sampai integrasi relay selesai.
+1. Buka [Mochi Cloud](https://mochi-cloud-j0k9iu.v2.appdeploy.ai/) dan masuk dengan akun AppDeploy.
+2. Buat kode pairing. Kode berlaku 10 menit dan hanya dapat dipakai sekali.
+3. Sambungkan HP ke hotspot pemulihan Mochi, buka aplikasi Android, lalu atur SSID dan kata sandi Wi-Fi rumah 2,4 GHz.
+4. Tetap sambungkan HP ke hotspot Mochi, masukkan kode pairing pada bagian **Aktifkan kontrol jarak jauh**, lalu tekan **Hubungkan ke Mochi Cloud**. Mochi menggunakan koneksi STA rumah untuk menukar kode dengan token perangkat.
+5. Setelah pairing, aplikasi Android menyimpan token dengan Android Keystore; ESP32 menyimpannya di NVS. Server hanya menyimpan hash token. Pairing ulang akan mengganti token lama.
+6. Aplikasi mencoba jalur lokal lebih dahulu. Jika robot tidak terjangkau langsung, perintah ekspresi, aksi, rawat, dan pembaruan GPX dikirim melalui HTTPS relay. ESP32 mengambil antrean perintah kira-kira setiap 5 detik dan mengirim heartbeat kira-kira setiap 30 detik.
+
+Relay memakai HTTPS dengan verifikasi sertifikat, autentikasi token per perangkat, dan daftar rute yang diizinkan. Tidak perlu port forwarding router. Wi-Fi rumah tidak pernah dikirim ke cloud. Jika internet terputus, kontrol lokal tetap tersedia; perintah cloud menunggu robot online kembali. Status online dapat tertinggal hingga sekitar 90 detik setelah koneksi hilang.
 
 ## Build dan pemasangan
 
