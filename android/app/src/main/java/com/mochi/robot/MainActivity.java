@@ -2467,7 +2467,10 @@ public class MainActivity extends Activity {
     }
 
     private Network findWifiNetworkForHost(String host) throws Exception {
-        InetAddress target = InetAddress.getByName(host);
+        // The saved address may include a port (for example 192.168.18.169:8080).
+        // Resolve only the hostname; URL.getHost() correctly strips the port.
+        String targetHost = new URL("http://" + host).getHost();
+        InetAddress target = InetAddress.getByName(targetHost);
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return null;
         for (Network network : cm.getAllNetworks()) {
@@ -2509,8 +2512,8 @@ public class MainActivity extends Activity {
     }
 
     private String connectionHelpText(String details) {
-        return "Jalur ke 192.168.4.1 tidak ditemukan. IP Wi-Fi HP saat ini: " + details
-                + ". Sambungkan HP ke hotspot mobo (sandi 12121212), lalu pilih Tetap terhubung meski tanpa internet. IP HP biasanya menjadi 192.168.4.x.";
+        return "Jalur jaringan ke alamat tujuan tidak ditemukan. IP Wi-Fi HP saat ini: " + details
+                + ". Pastikan HP dan perangkat tujuan berada di jaringan yang sama, lalu periksa alamat IP dan port.";
     }
 
     private String connectionHelpHtml(String details) {
