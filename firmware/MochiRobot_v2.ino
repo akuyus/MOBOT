@@ -35,6 +35,9 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -85,6 +88,8 @@ struct Pengaturan {
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
   char     ssid[16]       = "mobo"; // SSID hotspot default
   char     sandi[16]      = "12121212";
+  char     homeSsid[33]   = "";
+  char     homePass[65]   = "";
 };
 Pengaturan cfg;
 
@@ -1268,6 +1273,10 @@ void muatPengaturan() {
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
   cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
+  String homeSsid = prefs.getString("hssid", "");
+  String homePass = prefs.getString("hpass", "");
+  snprintf(cfg.homeSsid, sizeof cfg.homeSsid, "%s", homeSsid.c_str());
+  snprintf(cfg.homePass, sizeof cfg.homePass, "%s", homePass.c_str());
   bool wifiMoboV3Applied = prefs.getBool("wmv3", false);
   if (!wifiMoboV3Applied) {
     // Terapkan nilai yang diminta sekali; sesudahnya perubahan lewat panel tetap disimpan.
@@ -1283,6 +1292,11 @@ void muatPengaturan() {
     snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
     rapikanPengaturan();
   }
+  String cloudId = prefs.getString("cloudId", "");
+  String cloudTk = prefs.getString("cloudTk", "");
+  snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", cloudId.c_str());
+  snprintf(cloudToken, sizeof cloudToken, "%s", cloudTk.c_str());
+  modeDaya = prefs.getUChar("pwr", 1);
 }
 
 void simpanPengaturan() {
@@ -1293,6 +1307,7 @@ void simpanPengaturan() {
   prefs.putULong64("id64", cfg.maskIdle);
   prefs.putUInt("idl", (uint32_t)(cfg.maskIdle & 0xFFFFFFFFULL)); // kompatibilitas firmware lama
   prefs.putString("ssid", cfg.ssid);     prefs.putString("sandi", cfg.sandi);
+  prefs.putString("hssid", cfg.homeSsid); prefs.putString("hpass", cfg.homePass);
   cfgKotor = false;
 }
 
@@ -1348,7 +1363,12 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.2-oled-gpx";
+const char VERSI[] = "2.3-touch-cloud";
+const char CLOUD_BASE[] = "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
+char cloudDeviceId[68] = "";
+char cloudToken[65] = "";
+uint32_t tCloudPoll = 0, tCloudStatus = 0;
+uint8_t modeDaya = 1; // 0 responsif, 1 seimbang, 2 hemat (belum deep-sleep)
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1578,6 +1598,182 @@ void hMusic() {
   kirimJson(musikCompanion ? "{\"ok\":true,\"music\":1}" : "{\"ok\":true,\"music\":0}");
 }
 
+bool cloudRequest(const char *method, const String &path, const String &payload, String &response) {
+  if (WiFi.status() != WL_CONNECTED || !cloudDeviceId[0] || !cloudToken[0]) return false;
+  WiFiClientSecure client;
+  client.useBuiltinCACertBundle(); // Validasi sertifikat TLS dengan bundle CA bawaan Espressif.
+  HTTPClient http;
+  if (!http.begin(client, String(CLOUD_BASE) + path)) return false;
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
+  http.addHeader("Authorization", String("Bearer ") + cloudToken);
+  if (payload.length()) http.addHeader("Content-Type", "application/json");
+  int code = !strcmp(method, "GET") ? http.GET() : http.POST(payload);
+  if (code > 0) response = http.getString();
+  http.end();
+  return code >= 200 && code < 300;
+}
+
+void hNetwork() {
+  sentuhWifi();
+  String ssid = server.arg("ssid");
+  String pass = server.arg("password");
+  if (!ssid.length() || ssid.length() > 32 || pass.length() > 63 || (pass.length() > 0 && pass.length() < 8)) {
+    galatJson(400, "wifi rumah tidak valid");
+    return;
+  }
+  snprintf(cfg.homeSsid, sizeof cfg.homeSsid, "%s", ssid.c_str());
+  snprintf(cfg.homePass, sizeof cfg.homePass, "%s", pass.c_str());
+  prefs.putString("hssid", cfg.homeSsid);
+  prefs.putString("hpass", cfg.homePass);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(cfg.homeSsid, cfg.homePass);
+  kirimJson("{\"ok\":true,\"connecting\":true}");
+}
+
+void hCloudPair() {
+  sentuhWifi();
+  if (WiFi.status() != WL_CONNECTED) {
+    galatJson(409, "sambungkan ke wifi rumah terlebih dahulu");
+    return;
+  }
+  String code = server.arg("code");
+  code.trim();
+  code.toUpperCase();
+  if (code.length() != 8) {
+    galatJson(400, "kode pairing harus 8 karakter");
+    return;
+  }
+  JsonDocument requestDoc;
+  requestDoc["code"] = code;
+  requestDoc["mac"] = WiFi.macAddress();
+  requestDoc["name"] = "Mochi";
+  String payload;
+  serializeJson(requestDoc, payload);
+  WiFiClientSecure client;
+  client.useBuiltinCACertBundle();
+  HTTPClient http;
+  if (!http.begin(client, String(CLOUD_BASE) + "/api/device/claim")) {
+    galatJson(503, "cloud tidak dapat dihubungi");
+    return;
+  }
+  http.setConnectTimeout(7000);
+  http.setTimeout(7000);
+  http.addHeader("Content-Type", "application/json");
+  int codeHttp = http.POST(payload);
+  String response = codeHttp > 0 ? http.getString() : "";
+  http.end();
+  if (codeHttp < 200 || codeHttp >= 300) {
+    galatJson(codeHttp > 0 ? codeHttp : 503, "pairing cloud gagal; periksa kode dan koneksi");
+    return;
+  }
+  JsonDocument resultDoc;
+  DeserializationError err = deserializeJson(resultDoc, response);
+  if (err || !resultDoc["deviceId"].is<const char *>() || !resultDoc["token"].is<const char *>()) {
+    galatJson(502, "balasan cloud tidak valid");
+    return;
+  }
+  String deviceId = resultDoc["deviceId"].as<String>();
+  String token = resultDoc["token"].as<String>();
+  if (deviceId.length() > 67 || token.length() != 64) {
+    galatJson(502, "identitas perangkat cloud tidak valid");
+    return;
+  }
+  snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", deviceId.c_str());
+  snprintf(cloudToken, sizeof cloudToken, "%s", token.c_str());
+  prefs.putString("cloudId", cloudDeviceId);
+  prefs.putString("cloudTk", cloudToken);
+  tCloudPoll = tCloudStatus = 0;
+  kirimJson("{\"ok\":true,\"paired\":true}");
+}
+
+bool jalankanCloudCommand(const String &route, const String &body) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return false;
+  if (route == "/api/music") {
+    String mode = doc["mode"] | "normal";
+    musikCompanion = (mode == "headphones");
+    if (musikCompanion) {
+      interaksi();
+      const char *reaksi[] = {"senang", "kedipsenyum", "melamun"};
+      mulaiEfekSegera(undiReaksi(reaksi, 3));
+    }
+    hashLayar = 0;
+    return true;
+  }
+  if (route == "/api/main") {
+    String kode = doc["k"] | "";
+    int idx = cariEfek(kode.c_str());
+    if (idx < 0 || idx >= JUMLAH_EFEK || EFEK[idx].kat == K_TIDUR) return false;
+    perintahMain(idx);
+    return true;
+  }
+  if (route == "/api/aksi") {
+    String aksi = doc["a"] | "";
+    if (aksi == "acak") perintahMain(acakEfekBebas());
+    else if (aksi == "bangun") bangun();
+    else if (aksi == "tidur") masukFase(F_TIDUR);
+    else return false;
+    return true;
+  }
+  if (route == "/api/power") {
+    String mode = doc["mode"] | "balanced";
+    if (mode == "responsive") modeDaya = 0;
+    else if (mode == "balanced") modeDaya = 1;
+    else if (mode == "saver") modeDaya = 2;
+    else return false;
+    prefs.putUChar("pwr", modeDaya);
+    WiFi.setSleep(modeDaya != 0);
+    return true; // mode saver baru mengaktifkan Wi-Fi power-save; deep-sleep menunggu subsistem alarm.
+  }
+  // Alarm RTC, MicroSD, dan decoder audio belum diaktifkan pada sketch ini.
+  return false;
+}
+
+void loopCloud(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED || !cloudDeviceId[0] || !cloudToken[0]) return;
+  if (sejak(now, tCloudPoll) >= 2500UL) {
+    tCloudPoll = now;
+    String response;
+    if (cloudRequest("GET", String("/api/device/command/") + cloudDeviceId, "", response)) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, response)) {
+        String commandId = doc["commandId"] | "";
+        if (commandId.length()) {
+          String route = doc["command"]["route"] | "";
+          String body = doc["command"]["body"] | "";
+          bool ok = jalankanCloudCommand(route, body);
+          JsonDocument ack;
+          ack["commandId"] = commandId;
+          ack["ok"] = ok;
+          String ackBody;
+          serializeJson(ack, ackBody);
+          String ackResponse;
+          cloudRequest("POST", String("/api/device/ack/") + cloudDeviceId, ackBody, ackResponse);
+        }
+      }
+    }
+  }
+  if (sejak(now, tCloudStatus) >= 15000UL) {
+    tCloudStatus = now;
+    JsonDocument status;
+    status["firmware"] = VERSI;
+    status["phase"] = (int)fase;
+    status["expression"] = efekAktif >= 0 ? EFEK[efekAktif].kode : "";
+    status["homeWifi"] = WiFi.SSID();
+    status["rssi"] = WiFi.RSSI();
+    status["touchSeq"] = urutanSentuh;
+    status["touchGesture"] = gesturSentuh;
+    status["music"] = musikCompanion;
+    status["powerMode"] = modeDaya == 0 ? "responsive" : (modeDaya == 1 ? "balanced" : "saver");
+    String body;
+    serializeJson(status, body);
+    String response;
+    cloudRequest("POST", String("/api/device/status/") + cloudDeviceId, body, response);
+  }
+}
+
 void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
   sentuhWifi();
   String a = server.arg("a");
@@ -1613,6 +1809,8 @@ void siapkanRute() {
   server.on("/api/rawat", HTTP_POST, hRawat);
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/music", HTTP_POST, hMusic);
+  server.on("/api/network", HTTP_POST, hNetwork);
+  server.on("/api/cloud/pair", HTTP_POST, hCloudPair);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
   server.onNotFound(hTidakAda);
@@ -1623,7 +1821,8 @@ void tampilNotif(Notif n, uint32_t ms) { notif = n; notifSampai = kini + ms; has
 
 void wifiNyala(uint32_t now) {
   if (wifiAktif) return;
-  WiFi.mode(WIFI_AP);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.softAPConfig(IP_AP, IP_AP, IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(cfg.ssid, cfg.sandi, 1, 0, 3)) {
     Serial.println("WiFi: softAP gagal");
@@ -1631,6 +1830,7 @@ void wifiNyala(uint32_t now) {
     return;
   }
   WiFi.setTxPower(WIFI_POWER_8_5dBm);                 // SuperMini: daya pancar penuh sering bikin WiFi tidak stabil
+  if (cfg.homeSsid[0]) WiFi.begin(cfg.homeSsid, cfg.homePass);
   MDNS.begin("mochi");                                // bonus: http://mochi.local
   server.begin();
   wifiAktif = true; tWifiAktivitas = now;
@@ -1643,7 +1843,11 @@ void wifiMati() {
   server.stop();
   MDNS.end();
   WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_OFF);
+  if (cfg.homeSsid[0] && WiFi.status() == WL_CONNECTED) {
+    WiFi.mode(WIFI_STA); // uplink router tetap hidup untuk relay Cloud
+  } else {
+    WiFi.mode(WIFI_OFF);
+  }
   wifiAktif = false;
   ledWifiTerapkan();
   Serial.println("WiFi mati");
@@ -1667,6 +1871,7 @@ void loopWifi(uint32_t now) {
       wifiMati(); tampilNotif(N_WIFI_OFF, 2000);
     }
   }
+  loopCloud(now);
   if (aksiTunda && sudah(now, tAksiTunda)) {
     uint8_t a = aksiTunda; aksiTunda = 0;
     if (a == 1) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
@@ -2037,6 +2242,17 @@ summary{font-weight:650;font-size:14px;padding:10px 0;color:var(--md-on-surface)
   <label>Nama WiFi (1–14 karakter)<input type="text" id="ssid" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <label>Kata sandi (8–14 karakter)<input type="text" id="sandi" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <div class="baris"><button class="btn" id="simpanwifi">Simpan nama dan sandi</button></div>
+  <hr>
+  <h3>Wi-Fi rumah · koneksi internet</h3>
+  <p class="kecil">Hotspot konfigurasi dapat tetap aktif sementara Mochi bergabung ke router rumah. Kredensial disimpan lokal di ESP32.</p>
+  <label>SSID router rumah<input id="homeSsid" maxlength="32" autocomplete="off" autocapitalize="off"></label>
+  <label>Kata sandi router rumah<input id="homePass" type="password" maxlength="63" autocomplete="new-password"></label>
+  <div class="baris"><button class="btn" id="simpanHome">Sambungkan ke Wi-Fi rumah</button></div>
+  <hr>
+  <h3>Hubungkan ke Mochi Cloud</h3>
+  <p class="kecil">Buat kode pairing di website Mochi Cloud, lalu masukkan kode 8 karakter di sini. Proses memakai HTTPS dengan verifikasi sertifikat.</p>
+  <label>Kode pairing Cloud<input id="cloudCode" maxlength="8" autocapitalize="characters" autocomplete="off"></label>
+  <div class="baris"><button class="btn" id="pairCloud">Pair ke Cloud</button></div>
   <div class="baris"><button class="btn" id="ulang">Terapkan sekarang</button><button class="btn" id="mati">Matikan WiFi</button></div>
   <p class="kecil">Nama dan sandi baru berlaku setelah WiFi dimulai ulang, dan iPhone akan terputus. Tahan tombol BOOT 3 detik untuk menyalakan atau mematikan WiFi. Lupa sandi? Tahan BOOT 10 detik untuk reset.</p>
   <div class="baris"><button class="btn" id="reset">Reset semua pengaturan</button></div>
@@ -2211,6 +2427,19 @@ $('#simpanwifi').onclick=()=>{
   if(s.length<1||s.length>14||/["\\]/.test(s+p))return toast('Nama 1–14 karakter, tanpa " atau \\');
   if(p.length<8||p.length>14)return toast('Sandi harus 8–14 karakter');
   simpan({ssid:s,sandi:p});
+};
+$('#simpanHome').onclick=async()=>{
+  const ssid=$('#homeSsid').value.trim(),password=$('#homePass').value;
+  if(!ssid||ssid.length>32)return toast('SSID rumah harus 1–32 karakter');
+  if(password.length>0&&password.length<8)return toast('Sandi Wi-Fi minimal 8 karakter');
+  try{await api('/api/network',{ssid,password});toast('Mencoba tersambung ke router rumah…')}
+  catch(_){toast('Pengaturan Wi-Fi rumah gagal disimpan')}
+};
+$('#pairCloud').onclick=async()=>{
+  const code=$('#cloudCode').value.trim().toUpperCase();
+  if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))return toast('Kode pairing harus 8 karakter');
+  try{await api('/api/cloud/pair',{code});$('#cloudCode').value='';toast('Mochi berhasil dipasangkan ke Cloud')}
+  catch(_){toast('Pairing gagal. Pastikan Wi-Fi rumah terhubung dan kode masih berlaku.')}
 };
 konfirm($('#ulang'),async()=>{try{await api('/api/wifi',{a:'ulang'});toast('WiFi dimulai ulang…')}catch(_){}});
 konfirm($('#mati'),async()=>{try{await api('/api/wifi',{a:'mati'});toast('WiFi dimatikan')}catch(_){}});
