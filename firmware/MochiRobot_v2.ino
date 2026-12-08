@@ -2090,7 +2090,7 @@ void setup() {
   tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
 
   if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
-  Serial.println("Mochi v2.3 RTC Alarm siap. OLED 0.96 + ESP32-C3 SuperMini; kontrol BOOT tetap dipertahankan.");
+  Serial.println("Mochi v2.4 Alarm + Audio + Deep Sleep siap. OLED 0.96 + ESP32-C3 SuperMini; kontrol BOOT tetap dipertahankan.");
 }
 
 void loop() {
