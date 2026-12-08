@@ -2091,6 +2091,17 @@ void setup() {
   if (!mochiAudio.begin(PIN_I2S_BCLK, PIN_I2S_WS, PIN_I2S_DOUT)) {
     Serial.println("[AUDIO] MAX98357A/I2S belum siap; mode getar tetap tersedia.");
   }
+  // Prevent a silent alarm after reboot if its only output depended on missing audio.
+  for (uint8_t id = 0; id < MochiAlarmCore::ALARM_COUNT; ++id) {
+    MochiAlarmCore::Alarm alarm{};
+    if (mochiAlarm.getAlarm(id, alarm) && alarm.enabled && alarm.sound &&
+        !alarm.vibration &&
+        (!mochiAudio.available() || !mochiAudio.hasRingtone(String(alarm.ringtone)))) {
+      alarm.enabled = 0;
+      mochiAlarm.saveAlarm(id, alarm);
+      Serial.printf("[ALARM] Slot %u dinonaktifkan: output audio tidak tersedia.\\n", (unsigned)id);
+    }
+  }
   randomSeed(esp_random());
 
   idxKaget = cariEfek("kaget");
