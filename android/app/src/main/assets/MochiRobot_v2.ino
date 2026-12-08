@@ -35,6 +35,7 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_sleep.h>
 #include "MochiAlarmCore.h"
 #include "MochiAudioCore.h"
 
@@ -82,6 +83,7 @@ struct Pengaturan {
   bool     putarLayar     = false; // true kalau OLED terpasang terbalik
   bool     wifiAwal       = true;  // WiFi menyala saat robot dihidupkan
   uint8_t  wifiMenit      = 10;    // WiFi mati otomatis setelah ditinggal sekian menit (0 = tidak pernah)
+  uint8_t  deepSleepMenit = 15;    // Deep Sleep otomatis jika tidak ada interaksi (0 = nonaktif, selain itu 5–60)
   bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
   bool     petAktif       = true;  // kebutuhan dan mood otomatis bisa dimatikan dari aplikasi
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
@@ -101,6 +103,7 @@ const int PIN_MOTOR   = 5;   // MOSFET driver motor getar, active-high
 const int PIN_I2S_BCLK = 6;
 const int PIN_I2S_WS   = 7;
 const int PIN_I2S_DOUT = 10;
+const int PIN_CHARGER_SENSE = 21; // USB charger IN melalui divider 82k/100k
 
 MochiAlarmCore mochiAlarm;
 MochiAudioCore mochiAudio;
@@ -1261,6 +1264,7 @@ void muatPengaturan() {
   cfg.putarLayar     = prefs.getBool("put", cfg.putarLayar);
   cfg.wifiAwal       = prefs.getBool("wfa", cfg.wifiAwal);
   cfg.wifiMenit      = prefs.getUChar("wfm", cfg.wifiMenit);
+  cfg.deepSleepMenit = prefs.getUChar("dsm", cfg.deepSleepMenit);
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
   cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
@@ -1285,6 +1289,7 @@ void simpanPengaturan() {
   prefs.putUChar("kec", cfg.kecerahan);  prefs.putUChar("akt", cfg.aktivitas);  prefs.putUChar("kdp", cfg.frekKedip);
   prefs.putUShort("ngt", cfg.ngantukDetik); prefs.putUShort("tdr", cfg.tidurDetik); prefs.putUShort("lym", cfg.layarMatiDetik);
   prefs.putBool("put", cfg.putarLayar);  prefs.putBool("wfa", cfg.wifiAwal);  prefs.putUChar("wfm", cfg.wifiMenit);
+  prefs.putUChar("dsm", cfg.deepSleepMenit);
   prefs.putBool("led", cfg.ledWifi);     prefs.putBool("pet", cfg.petAktif);
   prefs.putULong64("id64", cfg.maskIdle);
   prefs.putUInt("idl", (uint32_t)(cfg.maskIdle & 0xFFFFFFFFULL)); // kompatibilitas firmware lama
@@ -1417,9 +1422,9 @@ void hDaftarEfek() {                                  // katalog efek untuk tomb
 
 void kirimPengaturan() {
   char b[480]; Buf j(b, sizeof b);
-  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
+  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"dsm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
       cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
-      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0,
+      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.deepSleepMenit, cfg.ledWifi ? 1 : 0,
       cfg.petAktif ? 1 : 0, (unsigned long long)cfg.maskIdle);
   j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
   kirimJson(b);
@@ -1449,6 +1454,7 @@ void hSetPengaturan() {                               // terima sebagian atau se
   if (ambilInt("put", v)) cfg.putarLayar = (v != 0);
   if (ambilInt("wfa", v)) cfg.wifiAwal = (v != 0);
   if (ambilInt("wfm", v)) cfg.wifiMenit = klemInt(v, 0, 240);
+  if (ambilInt("dsm", v)) cfg.deepSleepMenit = (v == 0) ? 0 : klemInt(v, 5, 60);
   if (ambilInt("led", v)) cfg.ledWifi = (v != 0);
   if (ambilInt("pet", v)) {
     cfg.petAktif = (v != 0); mochiMarah = false; tAktif = kini;
@@ -1775,6 +1781,40 @@ void hAlarmStop() {
   kirimJson("{\"ok\":true,\"stopped\":true}");
 }
 
+void hPower() {
+  sentuhWifi();
+  if (server.method() == HTTP_GET) {
+    char b[180];
+    snprintf(b, sizeof(b),
+      "{\"charger\":%d,\"deepSleepMinutes\":%u,\"alarmActive\":%d,\"audioPlaying\":%d}",
+      chargerTerhubung() ? 1 : 0, (unsigned)cfg.deepSleepMenit,
+      mochiAlarm.active() ? 1 : 0, mochiAudio.playing() ? 1 : 0);
+    kirimJson(b);
+    return;
+  }
+
+  if (server.hasArg("deepSleepMinutes")) {
+    long value = server.arg("deepSleepMinutes").toInt();
+    if (value != 0 && (value < 5 || value > 60)) {
+      galatJson(400, "deep sleep 0 atau 5-60 menit");
+      return;
+    }
+    cfg.deepSleepMenit = (uint8_t)value;
+    tandaiKotor();
+    interaksi();
+  }
+
+  String action = server.arg("action");
+  if (action == "sleep") {
+    if (mochiAlarm.active()) { galatJson(409, "alarm sedang aktif"); return; }
+    kirimJson("{\"ok\":true,\"sleeping\":true}");
+    delay(140);
+    mulaiDeepSleep();
+    return;
+  }
+  kirimJson("{\"ok\":true}");
+}
+
 void hTidakAda() {
   sentuhWifi();
   if (server.uri().startsWith("/api/")) { galatJson(404, "tidak ada"); return; }
@@ -1805,6 +1845,8 @@ void siapkanRute() {
   server.on("/api/ringtones/upload", HTTP_POST, hRingtoneUploadComplete, hRingtoneUploadChunk);
   server.on("/api/audio", HTTP_GET, hAudio);
   server.on("/api/audio", HTTP_POST, hAudio);
+  server.on("/api/power", HTTP_GET, hPower);
+  server.on("/api/power", HTTP_POST, hPower);
   server.onNotFound(hTidakAda);
 }
 
@@ -1837,6 +1879,44 @@ void wifiMati() {
   wifiAktif = false;
   ledWifiTerapkan();
   Serial.println("WiFi mati");
+}
+
+bool chargerTerhubung() {
+  return digitalRead(PIN_CHARGER_SENSE) == HIGH;
+}
+
+void mulaiDeepSleep() {
+  if (mochiAlarm.active()) return;
+  mochiAudio.stop();
+  mochiAlarm.scheduleNext();
+
+  wifiMati();
+  digitalWrite(PIN_LED, HIGH);
+  oled.clearDisplay();
+  oled.display();
+  oled.ssd1306_command(SSD1306_DISPLAYOFF);
+
+  // GPIO3 menerima INT/SQW DS3231 dan tombol wake manual paralel ke GND.
+  pinMode(PIN_RTC_INT, INPUT_PULLUP);
+  esp_err_t wakeConfig = esp_deep_sleep_enable_gpio_wakeup(
+    1ULL << PIN_RTC_INT, ESP_GPIO_WAKEUP_GPIO_LOW);
+  if (wakeConfig != ESP_OK) {
+    Serial.printf("[SLEEP] Konfigurasi wake GPIO3 gagal: %d\n", (int)wakeConfig);
+    oled.ssd1306_command(SSD1306_DISPLAYON);
+    return;
+  }
+
+  Serial.println("[SLEEP] Deep Sleep. RTC alarm atau tombol GPIO3 akan membangunkan Mochi.");
+  delay(80);
+  esp_deep_sleep_start();
+}
+
+void cekAutoDeepSleep(uint32_t now) {
+  if (!cfg.deepSleepMenit) return;
+  if (chargerTerhubung()) return;
+  if (mochiAlarm.active() || mochiAudio.playing()) return;
+  if (sejak(now, tAktif) < (uint32_t)cfg.deepSleepMenit * 60000UL) return;
+  mulaiDeepSleep();
 }
 
 void toggleWifi(uint32_t now) {
@@ -1969,6 +2049,7 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, HIGH);                        // LED mati
   pinMode(PIN_TOMBOL, INPUT_PULLUP);
+  pinMode(PIN_CHARGER_SENSE, INPUT_PULLDOWN);
 
   muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
@@ -2029,6 +2110,7 @@ void loop() {
     if (audioAlarmAktif) { mochiAudio.stop(); audioAlarmAktif = false; }
   }
   mochiAudio.loop();
+  cekAutoDeepSleep(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
