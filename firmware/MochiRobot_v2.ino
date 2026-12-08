@@ -35,6 +35,7 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_sleep.h>
 #include "MochiAlarmCore.h"
 #include "MochiAudioCore.h"
 
@@ -82,6 +83,7 @@ struct Pengaturan {
   bool     putarLayar     = false; // true kalau OLED terpasang terbalik
   bool     wifiAwal       = true;  // WiFi menyala saat robot dihidupkan
   uint8_t  wifiMenit      = 10;    // WiFi mati otomatis setelah ditinggal sekian menit (0 = tidak pernah)
+  uint8_t  deepSleepMenit = 15;    // Deep Sleep otomatis jika tidak ada interaksi (0 = nonaktif, selain itu 5–60)
   bool     ledWifi        = false; // LED biru bawaan menyala saat WiFi aktif
   bool     petAktif       = true;  // kebutuhan dan mood otomatis bisa dimatikan dari aplikasi
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
@@ -101,6 +103,7 @@ const int PIN_MOTOR   = 5;   // MOSFET driver motor getar, active-high
 const int PIN_I2S_BCLK = 6;
 const int PIN_I2S_WS   = 7;
 const int PIN_I2S_DOUT = 10;
+const int PIN_CHARGER_SENSE = 21; // USB charger IN melalui divider 82k/100k
 
 MochiAlarmCore mochiAlarm;
 MochiAudioCore mochiAudio;
@@ -1261,6 +1264,7 @@ void muatPengaturan() {
   cfg.putarLayar     = prefs.getBool("put", cfg.putarLayar);
   cfg.wifiAwal       = prefs.getBool("wfa", cfg.wifiAwal);
   cfg.wifiMenit      = prefs.getUChar("wfm", cfg.wifiMenit);
+  cfg.deepSleepMenit = prefs.getUChar("dsm", cfg.deepSleepMenit);
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
   cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
@@ -1285,6 +1289,7 @@ void simpanPengaturan() {
   prefs.putUChar("kec", cfg.kecerahan);  prefs.putUChar("akt", cfg.aktivitas);  prefs.putUChar("kdp", cfg.frekKedip);
   prefs.putUShort("ngt", cfg.ngantukDetik); prefs.putUShort("tdr", cfg.tidurDetik); prefs.putUShort("lym", cfg.layarMatiDetik);
   prefs.putBool("put", cfg.putarLayar);  prefs.putBool("wfa", cfg.wifiAwal);  prefs.putUChar("wfm", cfg.wifiMenit);
+  prefs.putUChar("dsm", cfg.deepSleepMenit);
   prefs.putBool("led", cfg.ledWifi);     prefs.putBool("pet", cfg.petAktif);
   prefs.putULong64("id64", cfg.maskIdle);
   prefs.putUInt("idl", (uint32_t)(cfg.maskIdle & 0xFFFFFFFFULL)); // kompatibilitas firmware lama
@@ -1417,9 +1422,9 @@ void hDaftarEfek() {                                  // katalog efek untuk tomb
 
 void kirimPengaturan() {
   char b[480]; Buf j(b, sizeof b);
-  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
+  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"dsm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
       cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
-      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0,
+      cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.deepSleepMenit, cfg.ledWifi ? 1 : 0,
       cfg.petAktif ? 1 : 0, (unsigned long long)cfg.maskIdle);
   j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
   kirimJson(b);
@@ -1449,6 +1454,7 @@ void hSetPengaturan() {                               // terima sebagian atau se
   if (ambilInt("put", v)) cfg.putarLayar = (v != 0);
   if (ambilInt("wfa", v)) cfg.wifiAwal = (v != 0);
   if (ambilInt("wfm", v)) cfg.wifiMenit = klemInt(v, 0, 240);
+  if (ambilInt("dsm", v)) cfg.deepSleepMenit = (v == 0) ? 0 : klemInt(v, 5, 60);
   if (ambilInt("led", v)) cfg.ledWifi = (v != 0);
   if (ambilInt("pet", v)) {
     cfg.petAktif = (v != 0); mochiMarah = false; tAktif = kini;
