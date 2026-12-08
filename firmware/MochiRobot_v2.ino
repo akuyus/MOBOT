@@ -1580,7 +1580,8 @@ void hClock() {
     } else {
       snprintf(b, sizeof(b),
         "{\"ok\":true,\"available\":1,\"valid\":%d,\"year\":%u,\"month\":%u,\"day\":%u,\"weekday\":%u,\"hour\":%u,\"minute\":%u,\"second\":%u}",
-        c.valid ? 1 : 0, c.year, c.month, c.day, c.weekday, c.hour, c.minute, c.second);
+        c.valid ? 1 : 0, (unsigned)c.year, (unsigned)c.month, (unsigned)c.day, (unsigned)c.weekday,
+        (unsigned)c.hour, (unsigned)c.minute, (unsigned)c.second);
     }
     kirimJson(b);
     return;
@@ -1620,8 +1621,8 @@ void hAlarms() {
       MochiAlarmCore::Alarm a{};
       mochiAlarm.getAlarm(i, a);
       j.f("%s{\"id\":%u,\"enabled\":%u,\"hour\":%u,\"minute\":%u,\"days\":%u,\"vibration\":%u,\"year\":%u,\"month\":%u,\"day\":%u}",
-        i ? "," : "", i, a.enabled, a.hour, a.minute, a.daysMask,
-        a.vibration, a.year, a.month, a.day);
+        i ? "," : "", (unsigned)i, (unsigned)a.enabled, (unsigned)a.hour, (unsigned)a.minute,
+        (unsigned)a.daysMask, (unsigned)a.vibration, (unsigned)a.year, (unsigned)a.month, (unsigned)a.day);
     }
     j.f("]}");
     kirimJson(b);
@@ -1903,6 +1904,14 @@ void loop() {
   cekFase(now);
   loopWifi(now);
   mochiAlarm.loop(now); // TTP223 menghentikan alarm; motor digerakkan melalui MOSFET
+  static bool alarmEkspresiAktif = false;
+  if (mochiAlarm.active() && !alarmEkspresiAktif) {
+    alarmEkspresiAktif = true;
+    interaksi();
+    mulaiEfekSegera(idxKaget);
+  } else if (!mochiAlarm.active()) {
+    alarmEkspresiAktif = false;
+  }
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
