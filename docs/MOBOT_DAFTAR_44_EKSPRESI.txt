@@ -1,0 +1,72 @@
+DAFTAR EKSPRESI MOBOT — BERDASARKAN FIRMWARE GITHUB
+Repository: https://github.com/akuyus/MOBOT
+Branch: main
+Sumber: firmware/MochiRobot_v2.ino
+Hardware target: ESP32-C3 SuperMini + OLED SSD1306 128x64
+Jumlah ekspresi pada tabel EFEK[]: 44
+
+FORMAT:
+Kode API | Nama | Kategori | Durasi dasar | Ringkasan tampilan
+
+A. UMUM
+1. celingak | Celingak-celinguk | Umum | 2600 ms | Mata bergerak kiri-kanan mencari sesuatu.
+2. mikir | Berpikir | Umum | 2400 ms | Tatapan berpikir dengan perubahan arah pandang.
+3. penasaran | Penasaran | Umum | 2800 ms | Mata membesar/menatap objek dengan rasa ingin tahu.
+4. fokus | Menyipit fokus | Umum | 2000 ms | Mata menyipit dan menatap fokus.
+5. sinis | Lirikan sinis | Umum | 2400 ms | Lirikan menyamping dengan kesan sinis.
+6. melamun | Melamun | Umum | 3600 ms | Tatapan kosong dengan lapisan animasi.
+7. bola | Ikuti bola | Umum | 3400 ms | Mata mengikuti gerakan objek/bidang.
+8. kedipcepat | Kedip-kedip | Umum | 1500 ms | Kedipan cepat berulang.
+9. putarmata | Putar mata | Umum | 2200 ms | Mata bergerak memutar.
+10. bingung | Bingung | Umum | 2600 ms | Alis tidak simetris, pandangan berpindah dan tanda tanya.
+11. mager | Mager | Umum | 3200 ms | Kelopak berat dan lirikan pelan.
+12. lapar | Lapar | Umum | 2600 ms | Mata menunduk/mengecil dengan ikon makanan.
+13. haus | Haus | Umum | 2500 ms | Mata mengikuti tetesan air.
+14. curiga | Curiga | Umum | 2400 ms | Satu mata menyipit lalu menatap balik.
+
+B. EMOSI
+15. senang | Senang | Emosi | 2200 ms | Mata busur tersenyum sambil bergoyang.
+16. kaget | Kaget | Emosi | 1200 ms | Mata membesar dengan tanda seru.
+17. cinta | Mata hati | Emosi | 3200 ms | Mata berbentuk hati dan hati kecil melayang.
+18. bintang | Mata bintang | Emosi | 2800 ms | Mata bintang berputar dan kilau di sekitar.
+19. ketawa | Ketawa | Emosi | 2400 ms | Mata tersenyum dengan gerakan tertawa.
+20. malu | Malu-malu | Emosi | 2800 ms | Pandangan menghindar dan pipi merona.
+21. gugup | Gugup | Emosi | 2600 ms | Mata gelisah dengan keringat dingin.
+22. marah | Marah | Emosi | 2400 ms | Alis turun, mata menyipit dan simbol marah.
+23. sedih | Sedih | Emosi | 3200 ms | Mata sedih dengan air mata jatuh.
+24. bangga | Bangga | Emosi | 2300 ms | Mata tersenyum, dagu terangkat dan kilau.
+25. semangat | Semangat | Emosi | 2200 ms | Mata membesar dan memantul antusias.
+26. cemas | Cemas | Emosi | 2600 ms | Mata turun, gerakan kecil tidak stabil dan keringat.
+27. jengkel | Jengkel | Emosi | 2200 ms | Mata menyipit ke samping dengan alis tidak simetris.
+28. panik | Panik | Emosi | 1900 ms | Mata melebar, pandangan cepat berubah dan tanda seru.
+29. sakit | Kurang sehat | Emosi | 2400 ms | Mata berat dan getaran halus dengan tanda plus.
+
+C. LUCU / PERILAKU ROBOT
+30. pusing | Pusing | Lucu | 3200 ms | Mata spiral dengan bintang berputar di atas kepala.
+31. mati | Mata X | Lucu | 2000 ms | Mata X, lalu kembali hidup.
+32. glitch | Glitch | Lucu | 1600 ms | Gangguan sinyal dengan pergeseran baris layar.
+33. bersin | Bersin | Lucu | 2600 ms | Gerakan bersin dengan percikan.
+34. menguap | Menguap | Lucu | 3200 ms | Kelopak menutup/membuka dan mulut menguap.
+35. ngumpet | Petak umpet | Lucu | 3600 ms | Mochi bersembunyi, mengintip, lalu muncul.
+36. loading | Loading | Lucu | 2600 ms | Mata menjadi indikator loading berputar.
+37. scan | Memindai | Lucu | 3000 ms | Mata mengikuti garis pemindai.
+38. kedipsebelah | Kedip sebelah | Lucu | 1400 ms | Satu mata berkedip, mata lain ikut tersenyum.
+39. kedipsenyum | Kedip senyum | Lucu | 1600 ms | Kedip genit lalu kedua mata tersenyum.
+40. hiper | Hiperaktif | Lucu | 2700 ms | Mata memantul asimetris dengan kilau.
+
+D. NGANTUK / TIDUR
+41. terkantuk | Terkantuk-kantuk | Tidur | 2400 ms | Mata hampir tertutup lalu tersentak.
+42. tersentak | Tersentak | Tidur | 900 ms | Mata terbuka sebagian sebentar saat tidur.
+43. mengintip | Mengintip | Tidur | 2600 ms | Mata terbuka sedikit dan melirik.
+44. mimpi | Mimpi indah | Tidur | 2000 ms | Mata busur saat bermimpi.
+
+CATATAN IMPLEMENTASI
+- Kode di atas adalah ID ekspresi yang dipakai API/perintah, bukan nomor urut array.
+- Durasi adalah durasi dasar; firmware memberi variasi acak sekitar -220 hingga +220 ms saat memulai efek.
+- Sistem idle memakai bobot undian per fase (aktif, ngantuk, tidur). Bobot nol berarti tidak dipilih otomatis pada fase tersebut.
+- Tidak semua ekspresi memiliki lapisan gambar tambahan; beberapa hanya mengubah bentuk/posisi mata.
+- Efek tidur dibatasi untuk fase tidur sesuai bobot pada tabel.
+- Katalog ini merangkum ekspresi yang benar-benar terdaftar di EFEK[] pada firmware sumber. Jangan menganggap daftar ini sebagai 44 file foto bitmap terpisah: wajah digambar secara dinamis oleh OLED melalui Adafruit GFX/SSD1306.
+
+FILE FIRMWARE ASLI
+https://github.com/akuyus/MOBOT/blob/main/firmware/MochiRobot_v2.ino
