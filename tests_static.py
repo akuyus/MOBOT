@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).parent
 fw = (ROOT / "firmware/MochiRobot_v2.ino").read_text(encoding="utf-8")
+alarm_header = (ROOT / "firmware/MochiAlarmCore.h").read_text(encoding="utf-8")
 main = (ROOT / "android/app/src/main/java/com/mochi/robot/MainActivity.java").read_text(encoding="utf-8")
 trip_service = (ROOT / "android/app/src/main/java/com/mochi/robot/TripRecorderService.java").read_text(encoding="utf-8")
 trip_store = (ROOT / "android/app/src/main/java/com/mochi/robot/TripHistoryStore.java").read_text(encoding="utf-8")
@@ -69,6 +70,9 @@ def check(name, condition):
     checks.append(name)
 
 check("single OLED firmware", "#include <Adafruit_ST7735.h>" not in fw and "tft." not in fw and "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
+check("RTC alarm pin map preserves the fixed OLED, BOOT, and LED pins", all(x in fw for x in ("PIN_RTC_INT = 3", "PIN_TTP223  = 4", "PIN_MOTOR   = 5", "PIN_TOMBOL = 9", "PIN_LED    = 8")) and '#include "MochiAlarmCore.h"' in fw)
+check("clock, alarm, and physical stop APIs are registered", all(x in fw for x in ('server.on("/api/clock", HTTP_GET, hClock);', 'server.on("/api/alarms", HTTP_GET, hAlarms);', 'server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);')))
+check("audio is explicitly reported unavailable until I2S player exists", '"soundSupported\\":false' in fw and "audio belum tersedia" in fw)
 check("GPX navigation API retained", 'server.on("/api/gpx", HTTP_POST, hGpx);' in fw)
 check("three-minute idle anger", "DIAM_MARAH_MS=180000UL" in fw and "cekMoodMarah(now)" in fw)
 check("needs API exposes all three bars", all(k in fw for k in (r'\"lapar\":', r'\"haus\":', r'\"capek\":')))
@@ -76,9 +80,11 @@ check("care API, four buttons, and needs-card switch", 'server.on("/api/rawat", 
 check("care controls disabled when feature is OFF", "['beriMakan','beriMinum','temani','istirahatkan'].forEach" in fw and 'if (!cfg.petAktif) { galatJson(409' in fw)
 check("AOD hint in the web panel", 'data-nol="AOD selalu aktif"' in fw)
 check("firmware is packaged byte-for-byte", (assets / "MochiRobot_v2.ino").read_text(encoding="utf-8") == fw)
-check("wiring guide contains OLED pins and no TFT pin map", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1")) and "GPIO4" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
+check("wiring guide preserves OLED and documents RTC, touch, and motor pins", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1","GPIO3","GPIO4","GPIO5")) and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
 
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
+balanced(alarm_header, "MochiAlarmCore"); check("RTC alarm header delimiters balanced", True)
+check("RTC alarm core is packaged byte-for-byte", (assets / "MochiAlarmCore.h").read_text(encoding="utf-8") == alarm_header)
 balanced(main, "MainActivity"); check("MainActivity delimiters balanced", True)
 ET.parse(manifest); check("AndroidManifest XML parses", True)
 check("TTS and Android TTS service visibility removed", "TextToSpeech" not in main and "android.intent.action.TTS_SERVICE" not in manifest.read_text(encoding="utf-8"))
