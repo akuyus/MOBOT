@@ -139,6 +139,7 @@ public:
         entry.enabled > 1 || entry.hour > 23 || entry.minute > 59 ||
         entry.daysMask > 0x7F || entry.vibration > 1) return false;
 
+    if (entry.enabled && !entry.vibration) return false; // audio belum tersedia; cegah alarm aktif tanpa output
     if (entry.enabled && entry.daysMask == 0 &&
         !validDate(entry.year, entry.month, entry.day)) return false;
 
