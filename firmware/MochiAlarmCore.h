@@ -50,6 +50,9 @@ public:
 
     pinMode(pinInt, INPUT_PULLUP);
     pinMode(pinTouch, INPUT);
+    lastTouch = digitalRead(pinTouch) == HIGH;
+    touchArmed = !lastTouch;
+    touchChangedAt = millis();
     pinMode(pinMotor, OUTPUT);
     digitalWrite(pinMotor, LOW);
 
@@ -170,7 +173,8 @@ public:
     activeAlarmId = -1;
     motorOn = false;
     digitalWrite(pinMotor, LOW);
-    lastTouch = digitalRead(pinTouch);
+    lastTouch = digitalRead(pinTouch) == HIGH;
+    touchArmed = !lastTouch;
     touchChangedAt = millis();
     if (rtcAvailable) scheduleNext();
   }
@@ -184,7 +188,9 @@ public:
     if (touch != lastTouch) {
       lastTouch = touch;
       touchChangedAt = now;
-    } else if (alarmActive && touch && (uint32_t)(now - touchChangedAt) >= 35) {
+      if (!touch) touchArmed = true; // arm only after the sensor has returned to idle
+    } else if (alarmActive && touch && touchArmed &&
+               (uint32_t)(now - touchChangedAt) >= 35) {
       stop();
     }
 
@@ -298,6 +304,7 @@ private:
   bool alarmActive = false;
   bool motorOn = false;
   bool lastTouch = false;
+  bool touchArmed = false;
   int8_t armedId = -1;
   int8_t activeAlarmId = -1;
   uint32_t nextMotorChange = 0;
