@@ -83,6 +83,14 @@ public final class Android11MaterialCompatibilityTest {
                     assertEquals("expression", readField(activity, "activeMode"));
                     assertNotNull("Expression screen must remain available",
                             readField(activity, "modeContainer"));
+                    assertNotNull("Native alarm list must be constructed on Android 11",
+                            readField(activity, "alarmListContainer"));
+                    assertNotNull("Ringtone library must be constructed on Android 11",
+                            readField(activity, "ringtoneListContainer"));
+                    assertNotNull("Deep Sleep control must be constructed on Android 11",
+                            readField(activity, "deepSleepSeek"));
+                    assertEquals("The existing four primary destinations must remain unchanged",
+                            4, ((BottomNavigationView) findBottomNavigation(root)).getMenu().size());
                 } catch (Exception error) {
                     throw new AssertionError("Android 11 Material compatibility smoke test failed", error);
                 }
