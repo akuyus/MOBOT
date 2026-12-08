@@ -88,6 +88,8 @@ check("native alarm editing is blocked when RTC is unavailable or time is invali
 check("clock, alarm, and physical stop APIs are registered", all(x in fw for x in ('server.on("/api/clock", HTTP_GET, hClock);', 'server.on("/api/alarms", HTTP_GET, hAlarms);', 'server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);')))
 check("audio API and I2S pins are integrated without changing OLED/BOOT/LED pins", all(x in fw for x in ("PIN_I2S_BCLK = 6","PIN_I2S_WS   = 7","PIN_I2S_DOUT = 10","server.on(\"/api/ringtones\", HTTP_GET, hRingtones);","server.on(\"/api/ringtones/upload\", HTTP_POST, hRingtoneUploadComplete, hRingtoneUploadChunk);","mochiAudio.begin(PIN_I2S_BCLK, PIN_I2S_WS, PIN_I2S_DOUT)")))
 check("audio module supports LittleFS WAV PCM and built-in ringtones", all(x in audio_header for x in ("LittleFS.begin(false)","WAV PCM 16-bit mono 16000 Hz","mochi_bell","soft_rise","pixel_pulse","beginUpload","finishUpload","renameUserRingtone","deleteUserRingtone")))
+check("uploaded ringtone catalog separates JSON items from built-in tones", 'out += ",";' in audio_header and "if (!first) out += \",\";" not in audio_header)
+check("alarm POST validates raw numeric fields before narrowing", "Validate raw form values before narrowing" in fw and "rawDays > 127" in fw and "rawHour > 23" in fw)
 check("alarm structure stores independent sound, vibration and ringtone", all(x in alarm_header for x in ("uint8_t vibration;","uint8_t sound;","char ringtone[24];")))
 check("audio header is copied into Arduino sketch folder by CI", "cp firmware/MochiAudioCore.h /tmp/MochiRobot_v2/MochiAudioCore.h" in workflow)
 check("enabled RTC alarms require working vibration output in this milestone", "entry.enabled && !entry.vibration" in alarm_header)
