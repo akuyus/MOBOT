@@ -35,6 +35,8 @@ public:
     uint8_t minute;
     uint8_t daysMask;  // bit 0=Sunday ... bit 6=Saturday; 0 means one-shot
     uint8_t vibration;
+    uint8_t sound;
+    char ringtone[24];
     uint16_t year;     // one-shot date only
     uint8_t month;     // one-shot date only
     uint8_t day;       // one-shot date only
@@ -137,9 +139,10 @@ public:
   bool saveAlarm(uint8_t id, const Alarm &entry) {
     if (!rtcAvailable || id >= ALARM_COUNT ||
         entry.enabled > 1 || entry.hour > 23 || entry.minute > 59 ||
-        entry.daysMask > 0x7F || entry.vibration > 1) return false;
+        entry.daysMask > 0x7F || entry.vibration > 1 || entry.sound > 1) return false;
 
-    if (entry.enabled && !entry.vibration) return false; // audio belum tersedia; cegah alarm aktif tanpa output
+    if (entry.enabled && !entry.vibration && !entry.sound) return false;
+    if (entry.sound && !validRingtone(entry.ringtone)) return false;
     if (entry.enabled) {
       Clock clock{};
       if (!getClock(clock) || !clock.valid) return false; // jangan simpan alarm aktif tanpa jam RTC valid
@@ -297,6 +300,19 @@ private:
   uint32_t touchChangedAt = 0;
 
   static const uint8_t ADDRESS = 0x68;
+
+  static bool validRingtone(const char *id) {
+    if (!id || !*id) return false;
+    if (!strcmp(id, "mochi_bell") || !strcmp(id, "soft_rise") ||
+        !strcmp(id, "pixel_pulse")) return true;
+    const size_t length = strlen(id);
+    if (length < 6 || length > 23 || strncmp(id, "user_", 5)) return false;
+    for (size_t i = 5; i < length; ++i) {
+      const char c = id[i];
+      if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    return true;
+  }
 
   bool probe() {
     wire->beginTransmission(ADDRESS);
