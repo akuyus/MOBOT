@@ -266,11 +266,15 @@ public:
       return false;
     }
 
+    const Alarm &nextAlarm = alarms[bestId];
+    const uint8_t dayMatch = nextAlarm.daysMask
+      ? (uint8_t)(0x40 | toBcd((uint8_t)bestWeekday)) // DY/DT=1: match weekday
+      : toBcd(nextAlarm.day);                         // DY/DT=0: one-shot matches calendar date
     uint8_t regs[4] = {
       toBcd(0),
-      toBcd(alarms[bestId].minute),
-      toBcd(alarms[bestId].hour),
-      (uint8_t)(0x40 | toBcd((uint8_t)bestWeekday)) // DY/DT=1: match day-of-week
+      toBcd(nextAlarm.minute),
+      toBcd(nextAlarm.hour),
+      dayMatch
     };
     if (!writeRegs(0x07, regs, sizeof(regs))) return false;
 
