@@ -60,3 +60,22 @@ Alamat RTC DS3231 adalah 0x68 dan berbagi bus I²C dengan OLED. Firmware memerik
 ### Batas firmware saat ini
 
 Firmware v2.3 menyediakan sinkronisasi jam, sampai 8 slot alarm mingguan/sekali jalan, penyimpanan jadwal ke NVS, interrupt RTC, getaran, dan penghentian melalui TTP223. Audio, upload ringtone, dan Deep Sleep belum diaktifkan pada tahap ini. Lihat `FIRMWARE_API.md` untuk kontrak endpoint.
+
+## Audio MAX98357A dan ringtone
+
+| Komponen | Sambungan |
+|---|---|
+| MAX98357A VIN | Rel SYS 3,3–5 V sesuai rancangan daya dan datasheet |
+| MAX98357A GND | GND bersama |
+| MAX98357A BCLK | GPIO6 |
+| MAX98357A LRC/WS | GPIO7 |
+| MAX98357A DIN | GPIO10 |
+| Speaker | Di antara OUT+ dan OUT− MAX98357A saja |
+
+**Penting:** output MAX98357A adalah BTL. Jangan menyambungkan salah satu kabel speaker ke GND. Tempatkan kapasitor bypass dekat VIN/GND amplifier. Jauhkan jalur speaker dan boost dari jalur I²C OLED/RTC. Gunakan speaker 8 Ω yang sesuai dengan daya dan ruang casing.
+
+### Format file ringtone
+- WAV PCM, mono, 16-bit, 16.000 Hz
+- Maksimal 420 KB per file
+- Bawaan: Mochi Bell, Soft Rise, Pixel Pulse
+- File pengguna disimpan dalam LittleFS; ukuran partisi harus dipastikan pada board sebelum mengaktifkan upload.
