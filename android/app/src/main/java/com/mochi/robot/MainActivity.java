@@ -156,6 +156,10 @@ public class MainActivity extends Activity {
     private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
+    private LinearLayout alarmListContainer;
+    private TextView alarmClockStatus;
+    private MaterialButton alarmAddButton;
+    private boolean alarmRequestPending = false;
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -1203,6 +1207,9 @@ public class MainActivity extends Activity {
 
         // Full expression catalog, favorites, recent actions, rest timer and journal.
         addExpressionCatalog();
+
+        // Native alarm controls use the existing firmware API; the embedded web panel stays unchanged.
+        addAlarmCard();
 
         // Keep the ESP32 OLED dashboard available below the main companion tools.
         LinearLayout panel = card();
@@ -2534,6 +2541,436 @@ public class MainActivity extends Activity {
     }
 
 
+
+    private void addAlarmCard() {
+        LinearLayout alarmCard = card();
+        alarmCard.addView(sectionTitle("Alarm Mochi"));
+        alarmCard.addView(text(
+                "Jadwal disimpan pada RTC DS3231. Alarm tahap ini memakai getaran; suara dan ringtone belum tersedia.",
+                12, activePalette.muted, false));
+
+        alarmClockStatus = text("Memeriksa RTC dan jadwal alarm…", 12,
+                activePalette.text, true);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(10);
+        alarmCard.addView(alarmClockStatus, statusLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton sync = button("Sinkronkan jam", false);
+        MaterialButton refresh = button("Muat ulang", false);
+        actions.addView(sync, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        refreshLp.leftMargin = dp(8);
+        actions.addView(refresh, refreshLp);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        alarmCard.addView(actions, actionsLp);
+
+        sync.setOnClickListener(v -> syncAlarmClock());
+        refresh.setOnClickListener(v -> refreshAlarmList());
+
+        alarmAddButton = button("＋  Tambah alarm", true);
+        LinearLayout.LayoutParams addLp = matchHeight(dp(50));
+        addLp.topMargin = dp(9);
+        alarmCard.addView(alarmAddButton, addLp);
+        alarmAddButton.setOnClickListener(v -> {
+            if (alarmListContainer == null) return;
+            int freeId = findFreeAlarmSlot();
+            if (freeId < 0) {
+                toast("Semua 8 slot alarm sudah terpakai.");
+                return;
+            }
+            editAlarm(freeId, null);
+        });
+
+        alarmListContainer = new LinearLayout(this);
+        alarmListContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        listLp.topMargin = dp(12);
+        alarmCard.addView(alarmListContainer, listLp);
+        modeContainer.addView(alarmCard);
+        refreshAlarmList();
+    }
+
+    private void refreshAlarmList() {
+        if (alarmRequestPending || alarmListContainer == null) return;
+        final String host = saveRobotHost();
+        alarmRequestPending = true;
+        if (alarmClockStatus != null) alarmClockStatus.setText("Mengambil status RTC…");
+        io.execute(() -> {
+            try {
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                runOnUiThread(() -> {
+                    alarmRequestPending = false;
+                    renderAlarmList(clock, alarms);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    alarmRequestPending = false;
+                    if (alarmClockStatus != null) {
+                        alarmClockStatus.setText("Robot belum dapat dihubungi. Sambungkan Wi-Fi Mochi lalu muat ulang.");
+                    }
+                    if (alarmAddButton != null) alarmAddButton.setEnabled(false);
+                    if (alarmListContainer != null) {
+                        alarmListContainer.removeAllViews();
+                        alarmListContainer.addView(text(e.getMessage() == null
+                                ? "Koneksi alarm gagal." : e.getMessage(),
+                                11, activePalette.muted, false));
+                    }
+                });
+            }
+        });
+    }
+
+    private JSONObject requestRobotJson(String host, String path, String method, String body)
+            throws Exception {
+        Network network = findWifiNetworkForHost(host);
+        if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) network.openConnection(
+                    new URL("http://" + host + path));
+            connection.setRequestMethod(method);
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3500);
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type",
+                        "application/x-www-form-urlencoded; charset=UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+
+            int code = connection.getResponseCode();
+            InputStream stream = (code >= 200 && code < 300)
+                    ? connection.getInputStream() : connection.getErrorStream();
+            StringBuilder response = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+            }
+            if (code < 200 || code >= 300) {
+                throw new IOException("HTTP " + code + (response.length() > 0
+                        ? " · " + response : ""));
+            }
+            return new JSONObject(response.toString());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void syncAlarmClock() {
+        final String host = saveRobotHost();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        String body = "year=" + now.get(java.util.Calendar.YEAR)
+                + "&month=" + (now.get(java.util.Calendar.MONTH) + 1)
+                + "&day=" + now.get(java.util.Calendar.DAY_OF_MONTH)
+                + "&hour=" + now.get(java.util.Calendar.HOUR_OF_DAY)
+                + "&minute=" + now.get(java.util.Calendar.MINUTE)
+                + "&second=" + now.get(java.util.Calendar.SECOND);
+
+        if (alarmClockStatus != null) alarmClockStatus.setText("Menyamakan jam robot dengan ponsel…");
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/clock", "POST", body);
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                runOnUiThread(() -> {
+                    renderAlarmList(clock, alarms);
+                    toast("Jam Mochi berhasil disinkronkan.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (alarmClockStatus != null) alarmClockStatus.setText(
+                            "Sinkronisasi gagal: " + e.getMessage());
+                    toast("RTC belum tersedia atau waktu gagal disimpan.");
+                });
+            }
+        });
+    }
+
+    private void renderAlarmList(JSONObject clock, JSONObject alarms) {
+        if (alarmListContainer == null) return;
+        alarmListContainer.removeAllViews();
+
+        boolean rtcAvailable = alarms.optBoolean("available", false)
+                && clock.optBoolean("available", false);
+        boolean clockValid = clock.optBoolean("valid", false);
+        if (!rtcAvailable) {
+            alarmClockStatus.setText("RTC DS3231 belum terdeteksi. Periksa sambungan I²C dan catu 3,3 V.");
+            alarmAddButton.setEnabled(false);
+        } else if (!clockValid) {
+            alarmClockStatus.setText("RTC terdeteksi, tetapi jam belum valid. Ketuk “Sinkronkan jam”.");
+            alarmAddButton.setEnabled(false);
+        } else {
+            String date = String.format(Locale.US, "%02d/%02d/%04d",
+                    clock.optInt("day"), clock.optInt("month"), clock.optInt("year"));
+            String time = String.format(Locale.US, "%02d:%02d:%02d",
+                    clock.optInt("hour"), clock.optInt("minute"), clock.optInt("second"));
+            alarmClockStatus.setText("RTC aktif  ·  " + date + "  ·  " + time);
+            alarmAddButton.setEnabled(true);
+        }
+
+        org.json.JSONArray items = alarms.optJSONArray("items");
+        if (items == null) {
+            alarmListContainer.addView(text("Daftar alarm belum tersedia.", 11,
+                    activePalette.muted, false));
+            return;
+        }
+
+        int configured = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject alarm = items.optJSONObject(i);
+            if (alarm == null) continue;
+            final int id = alarm.optInt("id", i);
+            boolean enabled = alarm.optInt("enabled", 0) == 1;
+            boolean vibration = alarm.optInt("vibration", 0) == 1;
+            int hour = alarm.optInt("hour", 0);
+            int minute = alarm.optInt("minute", 0);
+            int days = alarm.optInt("days", 0);
+            boolean hasConfig = enabled || days != 0 || hour != 0 || minute != 0
+                    || alarm.optInt("year", 0) != 0 || alarm.optInt("month", 0) != 0
+                    || alarm.optInt("day", 0) != 0 || vibration;
+            if (hasConfig) configured++;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(roundRect(activePalette.innerCard,
+                    activePalette.cardStroke, 16));
+
+            LinearLayout heading = new LinearLayout(this);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text("Alarm " + (id + 1), 12,
+                    activePalette.muted, true);
+            heading.addView(title, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView time = text(hasConfig
+                    ? String.format(Locale.US, "%02d:%02d", hour, minute)
+                    : "Belum diatur", 18, activePalette.text, true);
+            heading.addView(time);
+            row.addView(heading);
+
+            String detail = hasConfig
+                    ? describeAlarmDays(days) + (vibration ? "  ·  Getar aktif" : "  ·  Getar mati")
+                    : "Slot kosong";
+            TextView subtitle = text(detail, 11, activePalette.muted, false);
+            subtitle.setPadding(0, dp(3), 0, dp(8));
+            row.addView(subtitle);
+
+            LinearLayout controls = new LinearLayout(this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            MaterialButton edit = button(hasConfig ? "Ubah" : "Atur", false);
+            MaterialButton toggle = button(enabled ? "Nonaktifkan" : "Aktifkan", enabled);
+            controls.addView(edit, new LinearLayout.LayoutParams(0, dp(42), 1));
+            LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+            toggleLp.leftMargin = dp(8);
+            controls.addView(toggle, toggleLp);
+            row.addView(controls);
+
+            edit.setOnClickListener(v -> editAlarm(id, alarm));
+            toggle.setEnabled(rtcAvailable && clockValid && hasConfig);
+            toggle.setOnClickListener(v -> setAlarmEnabled(id, alarm, !enabled));
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = dp(8);
+            alarmListContainer.addView(row, rowLp);
+        }
+
+        if (configured == 0) {
+            TextView empty = text("Belum ada jadwal. Tambahkan alarm pertama untuk Mochi.",
+                    11, activePalette.muted, false);
+            empty.setPadding(0, dp(8), 0, 0);
+            alarmListContainer.addView(empty, 0);
+        }
+    }
+
+    private String describeAlarmDays(int mask) {
+        if (mask == 0x7F) return "Setiap hari";
+        String[] names = {"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"};
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            if ((mask & (1 << i)) == 0) continue;
+            if (out.length() > 0) out.append(" · ");
+            out.append(names[i]);
+        }
+        return out.length() == 0 ? "Tidak berulang" : out.toString();
+    }
+
+    private int findFreeAlarmSlot() {
+        if (alarmListContainer == null) return -1;
+        // The RTC exposes eight fixed slots; the rendered list uses one row per slot.
+        for (int i = 0; i < 8; i++) {
+            View row = alarmListContainer.getChildAt(i);
+            if (!(row instanceof LinearLayout)) return i;
+            LinearLayout candidate = (LinearLayout) row;
+            if (candidate.getChildCount() < 3) return i;
+            View heading = candidate.getChildAt(0);
+            if (heading instanceof LinearLayout && ((LinearLayout) heading).getChildCount() > 1) {
+                TextView time = (TextView) ((LinearLayout) heading).getChildAt(1);
+                if ("Belum diatur".contentEquals(time.getText())) return i;
+            }
+        }
+        return -1;
+    }
+
+    private void editAlarm(int id, JSONObject existing) {
+        final boolean hasConfig = existing != null && (existing.optInt("enabled", 0) == 1
+                || existing.optInt("days", 0) != 0 || existing.optInt("hour", 0) != 0
+                || existing.optInt("minute", 0) != 0 || existing.optInt("vibration", 0) == 1
+                || existing.optInt("year", 0) != 0 || existing.optInt("month", 0) != 0
+                || existing.optInt("day", 0) != 0);
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        android.widget.TimePicker picker = new android.widget.TimePicker(this);
+        picker.setIs24HourView(true);
+        picker.setHour(existing == null ? now.get(java.util.Calendar.HOUR_OF_DAY)
+                : existing.optInt("hour", now.get(java.util.Calendar.HOUR_OF_DAY)));
+        picker.setMinute(existing == null ? (now.get(java.util.Calendar.MINUTE) + 1) % 60
+                : existing.optInt("minute", now.get(java.util.Calendar.MINUTE)));
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(4), dp(4), dp(4), 0);
+        form.addView(text("Pilih waktu", 12, activePalette.muted, true));
+        form.addView(picker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView repeatLabel = text("Ulang setiap", 12, activePalette.muted, true);
+        repeatLabel.setPadding(0, dp(8), 0, dp(6));
+        form.addView(repeatLabel);
+        ChipGroup weekdays = new ChipGroup(this);
+        weekdays.setSingleSelection(false);
+        weekdays.setSelectionRequired(false);
+        weekdays.setChipSpacingHorizontal(dp(5));
+        weekdays.setChipSpacingVertical(dp(5));
+        String[] names = {"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"};
+        int oldMask = existing == null ? 0x7F : existing.optInt("days", 0);
+        for (int i = 0; i < names.length; i++) {
+            Chip chip = new Chip(this);
+            chip.setText(names[i]);
+            chip.setCheckable(true);
+            chip.setClickable(true);
+            chip.setChecked(existing == null ? true : (oldMask & (1 << i)) != 0);
+            chip.setEnsureMinTouchTargetSize(false);
+            chip.setMinHeight(dp(42));
+            chip.setChipCornerRadius(dp(15));
+            chip.setChipStrokeWidth(dp(1));
+            chip.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
+            chip.setChipBackgroundColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accent, activePalette.neutralButton}));
+            chip.setTextColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accentOn, activePalette.text}));
+            weekdays.addView(chip, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+        }
+        form.addView(weekdays);
+
+        android.widget.CheckBox vibration = new android.widget.CheckBox(this);
+        vibration.setText("Getar saat alarm aktif");
+        vibration.setTextSize(13);
+        vibration.setTextColor(activePalette.text);
+        vibration.setMinHeight(dp(48));
+        vibration.setChecked(existing == null || existing.optInt("vibration", 1) == 1);
+        LinearLayout.LayoutParams vibrationLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vibrationLp.topMargin = dp(8);
+        form.addView(vibration, vibrationLp);
+
+        TextView soundNote = text("Suara dan pilihan ringtone akan aktif setelah modul MAX98357A/I²S diintegrasikan.",
+                10, activePalette.muted, false);
+        form.addView(soundNote);
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(hasConfig ? "Ubah alarm " + (id + 1) : "Alarm baru")
+                .setView(form)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    int mask = 0;
+                    for (int i = 0; i < weekdays.getChildCount(); i++) {
+                        View child = weekdays.getChildAt(i);
+                        if (child instanceof Chip && ((Chip) child).isChecked()) mask |= (1 << i);
+                    }
+                    if (mask == 0) {
+                        toast("Pilih minimal satu hari pengulangan.");
+                        return;
+                    }
+                    boolean wantsVibration = vibration.isChecked();
+                    boolean enabled = existing == null || existing.optInt("enabled", 0) == 1;
+                    if (enabled && !wantsVibration) {
+                        enabled = false;
+                        toast("Alarm dinonaktifkan karena getar dimatikan; audio belum tersedia.");
+                    }
+                    int hour = picker.getHour();
+                    int minute = picker.getMinute();
+                    String body = "id=" + id + "&enabled=" + (enabled ? 1 : 0)
+                            + "&hour=" + hour + "&minute=" + minute
+                            + "&days=" + mask + "&vibration=" + (wantsVibration ? 1 : 0);
+                    postAlarmMutation(body, "Jadwal alarm disimpan.");
+                });
+        if (hasConfig) {
+            builder.setNeutralButton("Hapus", (dialog, which) ->
+                    deleteAlarm(id));
+        }
+        builder.show();
+    }
+
+    private void setAlarmEnabled(int id, JSONObject alarm, boolean enabled) {
+        if (enabled && alarm.optInt("vibration", 0) != 1) {
+            toast("Aktifkan getaran atau tunggu dukungan audio.");
+            return;
+        }
+        String body = "id=" + id
+                + "&enabled=" + (enabled ? 1 : 0)
+                + "&hour=" + alarm.optInt("hour", 0)
+                + "&minute=" + alarm.optInt("minute", 0)
+                + "&days=" + alarm.optInt("days", 0)
+                + "&vibration=" + alarm.optInt("vibration", 0);
+        if (alarm.optInt("days", 0) == 0) {
+            body += "&year=" + alarm.optInt("year", 0)
+                    + "&month=" + alarm.optInt("month", 0)
+                    + "&day=" + alarm.optInt("day", 0);
+        }
+        postAlarmMutation(body, enabled ? "Alarm diaktifkan." : "Alarm dinonaktifkan.");
+    }
+
+    private void deleteAlarm(int id) {
+        postAlarmMutation("action=delete&id=" + id, "Jadwal alarm dihapus.");
+    }
+
+    private void postAlarmMutation(String body, String successMessage) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/alarms", "POST", body);
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                runOnUiThread(() -> {
+                    renderAlarmList(clock, alarms);
+                    toast(successMessage);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (alarmClockStatus != null) {
+                        alarmClockStatus.setText("Perubahan alarm gagal: " + e.getMessage());
+                    }
+                    toast("Robot menolak perubahan alarm. Periksa RTC dan jadwal.");
+                });
+            }
+        });
+    }
 
     private void robotPost(String path, String body) {
         String host = saveRobotHost();
