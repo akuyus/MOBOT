@@ -47,3 +47,14 @@ Gunakan MOSFET untuk motor getar, jangan hubungkan motor langsung ke GPIO. Audio
 | VIN/GND | Rel SYS sesuai rangkaian daya / GND |
 
 Speaker hanya dihubungkan antara OUT+ dan OUT− (BTL), bukan ke GND.
+
+## Wake Deep Sleep dan charger sense
+
+| Fungsi | Sambungan |
+|---|---|
+| Tombol wake manual | GPIO3 ke GND (momentary, paralel dengan DS3231 INT/SQW) |
+| DS3231 INT/SQW | GPIO3 active-low |
+| Charger detect | GPIO21 melalui divider 82 kΩ (atas) dan 100 kΩ (bawah) dari input charger terpisah |
+| GND divider | GND sistem |
+
+GPIO21 tidak boleh menerima 5 V langsung. Verifikasi pin GPIO21 pada revisi ESP32-C3 SuperMini yang dipakai; pin ini juga dapat digunakan sebagai UART0 TX. Gunakan USB CDC native untuk Serial debug. Auto Deep Sleep ditahan saat charger terdeteksi; TTP223 GPIO4 bukan pin wake.
