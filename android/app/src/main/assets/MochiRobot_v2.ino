@@ -1916,6 +1916,7 @@ bool chargerTerhubung() {
 
 void mulaiDeepSleep() {
   if (mochiAlarm.active()) return;
+  const bool wifiSebelumnyaAktif = wifiAktif;
   mochiAudio.stop();
   mochiAlarm.scheduleNext();
 
@@ -1932,6 +1933,9 @@ void mulaiDeepSleep() {
   if (wakeConfig != ESP_OK) {
     Serial.printf("[SLEEP] Konfigurasi wake GPIO3 gagal: %d\n", (int)wakeConfig);
     oled.ssd1306_command(SSD1306_DISPLAYON);
+    aturKecerahan(cfg.kecerahan);
+    tAktif = millis(); // cegah percobaan ulang tanpa jeda jika konfigurasi wake gagal
+    if (wifiSebelumnyaAktif) wifiNyala(millis());
     return;
   }
 
@@ -2099,7 +2103,8 @@ void setup() {
         (!mochiAudio.available() || !mochiAudio.hasRingtone(String(alarm.ringtone)))) {
       alarm.enabled = 0;
       mochiAlarm.saveAlarm(id, alarm);
-      Serial.printf("[ALARM] Slot %u dinonaktifkan: output audio tidak tersedia.\\n", (unsigned)id);
+      if (mochiAlarm.active() && mochiAlarm.activeId() == (int)id) mochiAlarm.stop();
+      Serial.printf("[ALARM] Slot %u dinonaktifkan: output audio tidak tersedia.\n", (unsigned)id);
     }
   }
   randomSeed(esp_random());
