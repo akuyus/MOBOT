@@ -72,6 +72,12 @@ def check(name, condition):
 
 check("single OLED firmware", "#include <Adafruit_ST7735.h>" not in fw and "tft." not in fw and "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 check("RTC alarm pin map preserves the fixed OLED, BOOT, and LED pins", all(x in fw for x in ("PIN_RTC_INT = 3", "PIN_TTP223  = 4", "PIN_MOTOR   = 5", "PIN_TOMBOL = 9", "PIN_LED    = 8")) and '#include "MochiAlarmCore.h"' in fw)
+check("charger-aware Deep Sleep uses GPIO3 wake and GPIO21 charger sense", all(x in fw for x in ("PIN_CHARGER_SENSE = 21","esp_deep_sleep_enable_gpio_wakeup","esp_deep_sleep_start()","chargerTerhubung()","cfg.deepSleepMenit")) and 'server.on("/api/power", HTTP_GET, hPower);' in fw)
+check("deep sleep timeout is persisted through firmware settings", all(x in fw for x in ('"dsm"',"deepSleepMenit","deepSleepMinutes")) and "deepSleepMinutes" in fw)
+check("RTC one-shot alarm checks the full calendar date", all(x in alarm_header for x in ("now.year != fired.year","now.month != fired.month","now.day != fired.day")))
+check("TTP223 requires a fresh touch after the alarm begins", "touchArmed" in alarm_header and "if (!touch) touchArmed = true;" in alarm_header)
+check("Android deep sleep control is added without changing the four primary tabs", all(x in main for x in ("confirmManualSleep()","setDeepSleepMinutes(","deepSleepMinutes","/api/power")) and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
+
 check("native alarm controls live in the Mochi destination without adding a bottom-nav item", "addAlarmCard();" in main and "private void addAlarmCard()" in main and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
 check("native alarm controls synchronize local phone time and use RTC API", all(x in main for x in ('"/api/clock"', '"/api/alarms"', "syncAlarmClock()", "refreshAlarmList()", "TimePicker(this)")))
 check("native alarm editor exposes independent sound and vibration controls", "Suara dan pilihan ringtone" not in main and "Getar saat alarm aktif" in main and "playRingtonePreview" in main)
@@ -89,7 +95,7 @@ check("care API, four buttons, and needs-card switch", 'server.on("/api/rawat", 
 check("care controls disabled when feature is OFF", "['beriMakan','beriMinum','temani','istirahatkan'].forEach" in fw and 'if (!cfg.petAktif) { galatJson(409' in fw)
 check("AOD hint in the web panel", 'data-nol="AOD selalu aktif"' in fw)
 check("firmware is packaged byte-for-byte", (assets / "MochiRobot_v2.ino").read_text(encoding="utf-8") == fw)
-check("wiring guide preserves OLED and documents RTC, touch, and motor pins", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1","GPIO3","GPIO4","GPIO5")) and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
+check("wiring guide preserves OLED and documents RTC, touch, motor, wake and charger pins", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1","GPIO3","GPIO4","GPIO5","GPIO21","wake manual")) and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
 
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
 balanced(alarm_header, "MochiAlarmCore"); check("RTC alarm header delimiters balanced", True)
