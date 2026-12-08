@@ -49,7 +49,7 @@ public:
     pinMotor = motorPin;
 
     pinMode(pinInt, INPUT_PULLUP);
-    pinMode(pinTouch, INPUT);
+    pinMode(pinTouch, INPUT_PULLDOWN);
     lastTouch = digitalRead(pinTouch) == HIGH;
     touchArmed = !lastTouch;
     touchChangedAt = millis();
