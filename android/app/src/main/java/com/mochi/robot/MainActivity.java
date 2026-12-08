@@ -2699,6 +2699,8 @@ public class MainActivity extends Activity {
         if (alarmRequestPending || alarmListContainer == null) return;
         final String host = saveRobotHost();
         alarmRequestPending = true;
+        if (alarmAddButton != null) alarmAddButton.setEnabled(false);
+        if (ringtoneUploadButton != null) ringtoneUploadButton.setEnabled(false);
         if (alarmClockStatus != null) alarmClockStatus.setText("Mengambil status RTC…");
         io.execute(() -> {
             try {
