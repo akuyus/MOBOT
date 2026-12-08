@@ -359,12 +359,23 @@ private:
     prefs.putChar("armed", armedId);
 
     if (firedId >= 0 && firedId < (int8_t)ALARM_COUNT && alarms[firedId].enabled) {
+      const Alarm &fired = alarms[firedId];
+      if (fired.daysMask == 0) {
+        // DS3231 Alarm1 can match day-of-month, but not month/year.
+        // Ignore the monthly false match until the full one-shot date matches.
+        Clock now{};
+        if (!getClock(now) || !now.valid ||
+            now.year != fired.year || now.month != fired.month || now.day != fired.day) {
+          scheduleNext();
+          return;
+        }
+      }
       activeAlarmId = firedId;
       alarmActive = true;
       motorOn = false;
       nextMotorChange = millis();
-      if (alarms[firedId].daysMask == 0) {
-        alarms[firedId].enabled = 0; // one-shot alarms are consumed once fired
+      if (fired.daysMask == 0) {
+        alarms[firedId].enabled = 0; // one-shot alarms are consumed only on the exact full date
         persist();
       }
     } else {
