@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
+    private static final int REQ_RINGTONE_FILE = 5104;
+    private static final long MAX_RINGTONE_BYTES = 420L * 1024L;
     private static final long MAX_GPX_BYTES = 10L * 1024L * 1024L;
     private static final int BG = 0xFF0C0E13;
     private static final int CARD = 0xFF191E28;
@@ -160,6 +162,13 @@ public class MainActivity extends Activity {
     private TextView alarmClockStatus;
     private MaterialButton alarmAddButton;
     private boolean alarmRequestPending = false;
+    private LinearLayout ringtoneListContainer;
+    private MaterialButton ringtoneUploadButton;
+    private boolean alarmSoundSupported = false;
+    private boolean ringtoneStorageAvailable = false;
+    private org.json.JSONArray ringtoneCatalog = new org.json.JSONArray();
+    private android.widget.SeekBar alarmVolumeSeek;
+    private TextView alarmVolumeValue;
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -2546,7 +2555,7 @@ public class MainActivity extends Activity {
         LinearLayout alarmCard = card();
         alarmCard.addView(sectionTitle("Alarm Mochi"));
         alarmCard.addView(text(
-                "Jadwal disimpan pada RTC DS3231. Alarm tahap ini memakai getaran; suara dan ringtone belum tersedia.",
+                "Atur suara dan getaran secara terpisah. Jadwal disimpan pada RTC DS3231.",
                 12, activePalette.muted, false));
 
         alarmClockStatus = text("Memeriksa RTC dan jadwal alarm…", 12,
@@ -2592,6 +2601,53 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         listLp.topMargin = dp(12);
         alarmCard.addView(alarmListContainer, listLp);
+
+        TextView libraryTitle = text("Perpustakaan ringtone", 13, activePalette.text, true);
+        LinearLayout.LayoutParams libraryTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        libraryTitleLp.topMargin = dp(16);
+        alarmCard.addView(libraryTitle, libraryTitleLp);
+        alarmCard.addView(text("WAV PCM · mono · 16 kHz · 16-bit · maks. 420 KB",
+                10, activePalette.muted, false));
+        ringtoneUploadButton = button("＋  Unggah ringtone WAV", false);
+        LinearLayout.LayoutParams uploadLp = matchHeight(dp(46));
+        uploadLp.topMargin = dp(8);
+        alarmCard.addView(ringtoneUploadButton, uploadLp);
+        ringtoneUploadButton.setOnClickListener(v -> openRingtonePicker());
+
+        ringtoneListContainer = new LinearLayout(this);
+        ringtoneListContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ringtoneLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ringtoneLp.topMargin = dp(8);
+        alarmCard.addView(ringtoneListContainer, ringtoneLp);
+
+        TextView volumeTitle = text("Volume speaker", 12, activePalette.text, true);
+        LinearLayout.LayoutParams volumeTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        volumeTitleLp.topMargin = dp(12);
+        alarmCard.addView(volumeTitle, volumeTitleLp);
+        LinearLayout volumeRow = new LinearLayout(this);
+        volumeRow.setGravity(Gravity.CENTER_VERTICAL);
+        alarmVolumeSeek = new android.widget.SeekBar(this);
+        alarmVolumeSeek.setMax(80);
+        alarmVolumeSeek.setProgress(35);
+        volumeRow.addView(alarmVolumeSeek, new LinearLayout.LayoutParams(0, dp(40), 1));
+        alarmVolumeValue = text("45%", 11, activePalette.muted, true);
+        volumeRow.addView(alarmVolumeValue, new LinearLayout.LayoutParams(dp(42),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        alarmCard.addView(volumeRow);
+        alarmVolumeSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                int value = 10 + progress;
+                alarmVolumeValue.setText(value + "%");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                setAlarmVolume(10 + seekBar.getProgress());
+            }
+        });
+
         modeContainer.addView(alarmCard);
         refreshAlarmList();
     }
@@ -2605,9 +2661,13 @@ public class MainActivity extends Activity {
             try {
                 JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
                 JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                JSONObject ringtones = requestRobotJson(host, "/api/ringtones", "GET", null);
+                JSONObject audioState = requestRobotJson(host, "/api/audio", "GET", null);
                 runOnUiThread(() -> {
                     alarmRequestPending = false;
                     renderAlarmList(clock, alarms);
+                    renderRingtoneCatalog(ringtones);
+                    renderAudioState(audioState);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
