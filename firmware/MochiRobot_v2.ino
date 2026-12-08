@@ -36,6 +36,7 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include "MochiAlarmCore.h"
+#include "MochiAudioCore.h"
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -97,8 +98,14 @@ const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
 const int PIN_RTC_INT = 3;   // DS3231 INT/SQW, active-low
 const int PIN_TTP223  = 4;   // TTP223 OUT, active-high; khusus stop alarm
 const int PIN_MOTOR   = 5;   // MOSFET driver motor getar, active-high
+const int PIN_I2S_BCLK = 6;
+const int PIN_I2S_WS   = 7;
+const int PIN_I2S_DOUT = 10;
 
 MochiAlarmCore mochiAlarm;
+MochiAudioCore mochiAudio;
+bool audioAlarmAktif = false;
+bool uploadRingtoneStarted = false;
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 uint8_t kebutuhanLapar=18, kebutuhanHaus=14, kebutuhanCapek=8;
@@ -1614,15 +1621,16 @@ void hClock() {
 void hAlarms() {
   sentuhWifi();
   if (server.method() == HTTP_GET) {
-    char b[1500]; Buf j(b, sizeof b);
-    j.f("{\"ok\":true,\"available\":%d,\"soundSupported\":false,\"items\":[",
-      mochiAlarm.available() ? 1 : 0);
+    char b[2200]; Buf j(b, sizeof b);
+    j.f("{\"ok\":true,\"available\":%d,\"soundSupported\":%d,\"items\":[",
+      mochiAlarm.available() ? 1 : 0, mochiAudio.available() ? 1 : 0);
     for (uint8_t i = 0; i < MochiAlarmCore::ALARM_COUNT; ++i) {
       MochiAlarmCore::Alarm a{};
       mochiAlarm.getAlarm(i, a);
-      j.f("%s{\"id\":%u,\"enabled\":%u,\"hour\":%u,\"minute\":%u,\"days\":%u,\"vibration\":%u,\"year\":%u,\"month\":%u,\"day\":%u}",
+      j.f("%s{\"id\":%u,\"enabled\":%u,\"hour\":%u,\"minute\":%u,\"days\":%u,\"vibration\":%u,\"sound\":%u,\"ringtone\":\"%s\",\"year\":%u,\"month\":%u,\"day\":%u}",
         i ? "," : "", (unsigned)i, (unsigned)a.enabled, (unsigned)a.hour, (unsigned)a.minute,
-        (unsigned)a.daysMask, (unsigned)a.vibration, (unsigned)a.year, (unsigned)a.month, (unsigned)a.day);
+        (unsigned)a.daysMask, (unsigned)a.vibration, (unsigned)a.sound, a.ringtone,
+        (unsigned)a.year, (unsigned)a.month, (unsigned)a.day);
     }
     j.f("]}");
     kirimJson(b);
@@ -1648,17 +1656,22 @@ void hAlarms() {
   if (server.hasArg("minute")) a.minute = (uint8_t)server.arg("minute").toInt();
   if (server.hasArg("days")) a.daysMask = (uint8_t)server.arg("days").toInt();
   if (server.hasArg("vibration")) a.vibration = server.arg("vibration").toInt() ? 1 : 0;
+  if (server.hasArg("sound")) a.sound = server.arg("sound").toInt() ? 1 : 0;
+  if (server.hasArg("ringtone")) salinTeksAscii(a.ringtone, sizeof(a.ringtone), server.arg("ringtone"));
   if (server.hasArg("year")) a.year = (uint16_t)server.arg("year").toInt();
   if (server.hasArg("month")) a.month = (uint8_t)server.arg("month").toInt();
   if (server.hasArg("day")) a.day = (uint8_t)server.arg("day").toInt();
 
-  // Sound is intentionally rejected until the I2S/WAV player is installed.
-  if (server.hasArg("sound") && server.arg("sound").toInt() != 0) {
-    galatJson(501, "audio belum tersedia pada firmware ini");
+  if (a.enabled && a.sound && !mochiAudio.available()) {
+    galatJson(503, "audio belum siap");
+    return;
+  }
+  if (a.enabled && a.sound && !mochiAudio.hasRingtone(String(a.ringtone))) {
+    galatJson(400, "ringtone tidak ditemukan");
     return;
   }
   if (!mochiAlarm.saveAlarm((uint8_t)id, a)) {
-    galatJson(400, "data alarm tidak valid");
+    galatJson(400, "data alarm tidak valid atau tanpa output");
     return;
   }
   char b[80];
@@ -1666,10 +1679,99 @@ void hAlarms() {
   kirimJson(b);
 }
 
+void hRingtones() {
+  sentuhWifi();
+  if (server.method() == HTTP_GET) {
+    String payload = mochiAudio.catalogJson();
+    kirimJson(payload.c_str());
+    return;
+  }
+  String action = server.arg("action");
+  if (action == "delete") {
+    String id = server.arg("id");
+    if (MochiAudioCore::isBuiltin(id)) { galatJson(400, "ringtone bawaan tidak dapat dihapus"); return; }
+    if (!mochiAudio.deleteUserRingtone(id)) { galatJson(404, "ringtone tidak ditemukan"); return; }
+    kirimJson("{\"ok\":true,\"deleted\":true}");
+    return;
+  }
+  if (action == "rename") {
+    String newId;
+    if (!mochiAudio.renameUserRingtone(server.arg("id"), server.arg("name"), newId)) {
+      galatJson(400, "nama tidak valid atau sudah dipakai");
+      return;
+    }
+    String payload = String("{\"ok\":true,\"id\":\"") + newId + "\"}";
+    kirimJson(payload.c_str());
+    return;
+  }
+  galatJson(400, "aksi ringtone");
+}
+
+void hRingtonePreview() {
+  sentuhWifi();
+  if (mochiAlarm.active()) { galatJson(409, "alarm sedang aktif"); return; }
+  if (!server.hasArg("id") || !mochiAudio.play(server.arg("id"), false)) {
+    galatJson(400, "ringtone tidak dapat diputar");
+    return;
+  }
+  kirimJson("{\"ok\":true,\"preview\":true}");
+}
+
+void hAudio() {
+  sentuhWifi();
+  if (server.method() == HTTP_GET) {
+    char b[160];
+    snprintf(b, sizeof(b), "{\"available\":%d,\"storageAvailable\":%d,\"volume\":%u,\"playing\":%d}",
+      mochiAudio.available() ? 1 : 0, mochiAudio.storageAvailable() ? 1 : 0,
+      (unsigned)mochiAudio.volume(), mochiAudio.playing() ? 1 : 0);
+    kirimJson(b);
+    return;
+  }
+  if (server.hasArg("volume")) {
+    long v = server.arg("volume").toInt();
+    if (v < 10 || v > 90) { galatJson(400, "volume 10-90"); return; }
+    mochiAudio.setVolume((uint8_t)v);
+  }
+  if (server.hasArg("action") && server.arg("action") == "stop") mochiAudio.stop();
+  kirimJson("{\"ok\":true}");
+}
+
+void hRingtoneUploadChunk() {
+  HTTPUpload &upload = server.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    uploadRingtoneStarted = mochiAudio.beginUpload(upload.filename);
+    if (!uploadRingtoneStarted) Serial.println("[AUDIO] Upload rejected.");
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!uploadRingtoneStarted ||
+        mochiAudio.writeUpload(upload.buf, upload.currentSize) != upload.currentSize) {
+      uploadRingtoneStarted = false;
+      mochiAudio.abortUpload();
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    uploadRingtoneStarted = false;
+    mochiAudio.abortUpload();
+  }
+}
+
+void hRingtoneUploadComplete() {
+  sentuhWifi();
+  if (!uploadRingtoneStarted || !mochiAudio.finishUpload()) {
+    uploadRingtoneStarted = false;
+    galatJson(400, "WAV ditolak: gunakan PCM 16-bit mono 16000 Hz, maksimal 420 KB");
+    return;
+  }
+  uploadRingtoneStarted = false;
+  String id = mochiAudio.lastUploadId();
+  String payload = String("{\"ok\":true,\"id\":\"") + id + "\"}";
+  kirimJson(payload.c_str());
+}
+
 void hAlarmStop() {
   sentuhWifi();
   if (!mochiAlarm.active()) { galatJson(409, "alarm tidak aktif"); return; }
   mochiAlarm.stop();
+  mochiAudio.stop();
+  audioAlarmAktif = false;
   kirimJson("{\"ok\":true,\"stopped\":true}");
 }
 
@@ -1697,6 +1799,12 @@ void siapkanRute() {
   server.on("/api/alarms", HTTP_GET, hAlarms);
   server.on("/api/alarms", HTTP_POST, hAlarms);
   server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);
+  server.on("/api/ringtones", HTTP_GET, hRingtones);
+  server.on("/api/ringtones", HTTP_POST, hRingtones);
+  server.on("/api/ringtones/preview", HTTP_POST, hRingtonePreview);
+  server.on("/api/ringtones/upload", HTTP_POST, hRingtoneUploadComplete, hRingtoneUploadChunk);
+  server.on("/api/audio", HTTP_GET, hAudio);
+  server.on("/api/audio", HTTP_POST, hAudio);
   server.onNotFound(hTidakAda);
 }
 
@@ -1870,6 +1978,9 @@ void setup() {
   if (!mochiAlarm.begin(Wire, PIN_RTC_INT, PIN_TTP223, PIN_MOTOR)) {
     Serial.println("[ALARM] RTC belum siap; OLED dan Wi-Fi tetap berjalan.");
   }
+  if (!mochiAudio.begin(PIN_I2S_BCLK, PIN_I2S_WS, PIN_I2S_DOUT)) {
+    Serial.println("[AUDIO] MAX98357A/I2S belum siap; mode getar tetap tersedia.");
+  }
   randomSeed(esp_random());
 
   idxKaget = cariEfek("kaget");
@@ -1909,9 +2020,15 @@ void loop() {
     alarmEkspresiAktif = true;
     interaksi();
     mulaiEfekSegera(idxKaget);
+    MochiAlarmCore::Alarm alarm{};
+    if (mochiAlarm.getAlarm((uint8_t)mochiAlarm.activeId(), alarm) && alarm.sound && mochiAudio.available()) {
+      audioAlarmAktif = mochiAudio.play(String(alarm.ringtone), true);
+    }
   } else if (!mochiAlarm.active()) {
     alarmEkspresiAktif = false;
+    if (audioAlarmAktif) { mochiAudio.stop(); audioAlarmAktif = false; }
   }
+  mochiAudio.loop();
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
