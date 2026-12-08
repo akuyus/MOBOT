@@ -180,7 +180,7 @@ public:
       stop();
     }
 
-    if (!alarmActive || !alarms[activeAlarmId].vibration) {
+    if (!alarmActive || activeAlarmId < 0 || activeAlarmId >= (int8_t)ALARM_COUNT || !alarms[activeAlarmId].vibration) {
       if (motorOn) {
         motorOn = false;
         digitalWrite(pinMotor, LOW);
@@ -391,7 +391,7 @@ private:
     y -= (m <= 2);
     const int era = (y >= 0 ? y : y - 399) / 400;
     const unsigned yoe = (unsigned)(y - era * 400);
-    const unsigned doy = (153 * (m + (m > 2 ? (unsigned)-3 : 9)) + 2) / 5 + d - 1;
+    const unsigned mp = (m > 2) ? (m - 3) : (m + 9);\n    const unsigned doy = (153 * mp + 2) / 5 + d - 1;
     const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     return (int64_t)era * 146097 + (int64_t)doe - 719468;
   }
