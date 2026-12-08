@@ -23,3 +23,17 @@ Tiga bagian aplikasi:
 1. EKSPRESI — katalog wajah, bar lapar/haus/capek, tombol rawat, sakelar otomatis.
 2. GOOGLE MAPS — membuka Google Maps eksternal pada HP.
 3. MAPS VIA GPX — impor rute GPX dan kirim arah/jarak ke OLED.
+
+
+## RTC, alarm, dan getaran (firmware v2.3)
+
+| Komponen | ESP32-C3 SuperMini |
+|---|---|
+| DS3231 SDA/SCL | GPIO0/GPIO1 (berbagi bus OLED) |
+| DS3231 INT/SQW | GPIO3, active-low |
+| TTP223 OUT | GPIO4, active-high; hanya stop alarm |
+| Driver MOSFET motor getar | GPIO5 |
+| OLED SDA/SCL | GPIO0/GPIO1, tetap |
+| BOOT / LED onboard | GPIO9 / GPIO8, tetap |
+
+Gunakan MOSFET untuk motor getar, jangan hubungkan motor langsung ke GPIO. Audio dan Deep Sleep belum tersedia pada firmware v2.3.
