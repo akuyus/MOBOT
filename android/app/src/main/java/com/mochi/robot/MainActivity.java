@@ -3090,6 +3090,269 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void openRingtonePicker() {
+        if (!ringtoneStorageAvailable) {
+            toast("Penyimpanan ringtone LittleFS belum tersedia.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/wav");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"audio/wav", "audio/x-wav", "application/octet-stream"});
+        startActivityForResult(intent, REQ_RINGTONE_FILE);
+    }
+
+    private void uploadRingtoneFile(Uri uri) {
+        final String host = saveRobotHost();
+        setStatus("Mengunggah ringtone ke Mochi…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+
+                String fileName = queryDisplayName(uri);
+                if (fileName == null || fileName.trim().isEmpty()) fileName = "mochi.wav";
+                fileName = fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (!fileName.toLowerCase(Locale.US).endsWith(".wav")) fileName += ".wav";
+
+                long fileSize = queryGpxFileSize(uri);
+                if (fileSize < 1 || fileSize > MAX_RINGTONE_BYTES) {
+                    throw new IOException("WAV harus berukuran 1–420 KB.");
+                }
+
+                String boundary = "----MochiWav" + System.nanoTime();
+                String prefix = "--" + boundary + "\r\n"
+                        + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                        + "Content-Type: audio/wav\r\n\r\n";
+                String suffix = "\r\n--" + boundary + "--\r\n";
+                byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+                byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+                long requestLength = prefixBytes.length + fileSize + suffixBytes.length;
+
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/ringtones/upload"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(20000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                connection.setFixedLengthStreamingMode(requestLength);
+
+                try (OutputStream out = connection.getOutputStream();
+                     InputStream input = getContentResolver().openInputStream(uri)) {
+                    if (input == null) throw new IOException("File WAV tidak dapat dibaca.");
+                    out.write(prefixBytes);
+                    byte[] buffer = new byte[8192];
+                    long copied = 0;
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        copied += count;
+                        if (copied > MAX_RINGTONE_BYTES) {
+                            throw new IOException("Ukuran WAV melebihi 420 KB.");
+                        }
+                        out.write(buffer, 0, count);
+                    }
+                    if (copied != fileSize) {
+                        throw new IOException("Ukuran file berubah saat dibaca.");
+                    }
+                    out.write(suffixBytes);
+                    out.flush();
+                }
+
+                int code = connection.getResponseCode();
+                InputStream responseStream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder response = new StringBuilder();
+                if (responseStream != null) {
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(responseStream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) response.append(line);
+                    }
+                }
+                if (code < 200 || code >= 300) {
+                    throw new IOException("HTTP " + code + " · " + response);
+                }
+                JSONObject result = new JSONObject(response.toString());
+                if (!result.optBoolean("ok", false)) throw new IOException("Firmware menolak file WAV.");
+
+                runOnUiThread(() -> {
+                    setStatus("Ringtone berhasil diunggah.");
+                    toast("Ringtone tersimpan di Mochi.");
+                    refreshAlarmList();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    setStatus("Upload ringtone gagal.");
+                    toast("WAV gagal diunggah: " + e.getMessage());
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void renderRingtoneCatalog(JSONObject catalog) {
+        if (catalog == null) return;
+        ringtoneCatalog = catalog.optJSONArray("items");
+        if (ringtoneCatalog == null) ringtoneCatalog = new org.json.JSONArray();
+        ringtoneStorageAvailable = catalog.optBoolean("storageAvailable", false);
+        boolean audioReady = catalog.optBoolean("available", false);
+        if (ringtoneUploadButton != null) ringtoneUploadButton.setEnabled(ringtoneStorageAvailable);
+        if (ringtoneListContainer == null) return;
+        ringtoneListContainer.removeAllViews();
+
+        if (ringtoneCatalog.length() == 0) {
+            ringtoneListContainer.addView(text("Belum ada ringtone tersedia.", 11,
+                    activePalette.muted, false));
+            return;
+        }
+
+        for (int i = 0; i < ringtoneCatalog.length(); i++) {
+            JSONObject item = ringtoneCatalog.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("id", "");
+            String name = item.optString("name", id);
+            boolean builtin = item.optBoolean("builtin", false);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 14));
+
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text(name, 12, activePalette.text, true);
+            top.addView(title, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView type = text(builtin ? "BAWAAN" : "WAV", 9,
+                    activePalette.muted, true);
+            top.addView(type);
+            row.addView(top);
+
+            LinearLayout controls = new LinearLayout(this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            MaterialButton preview = button("▶  Preview", false);
+            preview.setTextSize(11);
+            controls.addView(preview, new LinearLayout.LayoutParams(0, dp(38), 1));
+            preview.setEnabled(audioReady);
+            preview.setOnClickListener(v -> playRingtonePreview(id));
+
+            if (!builtin) {
+                MaterialButton rename = button("Ubah nama", false);
+                rename.setTextSize(10);
+                LinearLayout.LayoutParams renameLp = new LinearLayout.LayoutParams(0, dp(38), 1);
+                renameLp.leftMargin = dp(5);
+                controls.addView(rename, renameLp);
+                rename.setOnClickListener(v -> renameRingtone(id, name));
+
+                MaterialButton delete = button("Hapus", false);
+                delete.setTextSize(10);
+                LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(0, dp(38), 1);
+                deleteLp.leftMargin = dp(5);
+                controls.addView(delete, deleteLp);
+                delete.setOnClickListener(v -> confirmDeleteRingtone(id, name));
+            }
+
+            LinearLayout.LayoutParams controlsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            controlsLp.topMargin = dp(6);
+            row.addView(controls, controlsLp);
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = dp(6);
+            ringtoneListContainer.addView(row, rowLp);
+        }
+    }
+
+    private void renderAudioState(JSONObject state) {
+        if (state == null || alarmVolumeSeek == null) return;
+        int volume = Math.max(10, Math.min(90, state.optInt("volume", 45)));
+        alarmVolumeSeek.setProgress(volume - 10);
+        if (alarmVolumeValue != null) alarmVolumeValue.setText(volume + "%");
+    }
+
+    private void setAlarmVolume(int volume) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/audio", "POST", "volume=" + volume);
+                runOnUiThread(() -> toast("Volume speaker " + volume + "%"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Volume tidak dapat disimpan: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void playRingtonePreview(String id) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/ringtones/preview", "POST", "id=" + id);
+                runOnUiThread(() -> toast("Memutar preview: " + id));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Preview gagal: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void renameRingtone(String id, String currentName) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(currentName);
+        input.setSelection(input.getText().length());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Ubah nama ringtone")
+                .setView(input)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    String name = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        toast("Nama ringtone tidak boleh kosong.");
+                        return;
+                    }
+                    String body;
+                    try {
+                        body = "action=rename&id=" + id + "&name="
+                                + java.net.URLEncoder.encode(name, "UTF-8");
+                    } catch (Exception ignored) {
+                        toast("Nama ringtone tidak valid.");
+                        return;
+                    }
+                    mutateRingtone(body, "Nama ringtone diperbarui.");
+                })
+                .show();
+    }
+
+    private void confirmDeleteRingtone(String id, String name) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Hapus ringtone?")
+                .setMessage("File \"" + name + "\" akan dihapus dari penyimpanan Mochi.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus", (dialog, which) ->
+                        mutateRingtone("action=delete&id=" + id, "Ringtone dihapus."))
+                .show();
+    }
+
+    private void mutateRingtone(String body, String successMessage) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/ringtones", "POST", body);
+                JSONObject catalog = requestRobotJson(host, "/api/ringtones", "GET", null);
+                runOnUiThread(() -> {
+                    renderRingtoneCatalog(catalog);
+                    toast(successMessage);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Perubahan ringtone gagal: " + e.getMessage()));
+            }
+        });
+    }
+
     private void robotPost(String path, String body) {
         String host = saveRobotHost();
         io.execute(() -> {
