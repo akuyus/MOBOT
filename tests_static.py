@@ -71,6 +71,10 @@ def check(name, condition):
 
 check("single OLED firmware", "#include <Adafruit_ST7735.h>" not in fw and "tft." not in fw and "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 check("RTC alarm pin map preserves the fixed OLED, BOOT, and LED pins", all(x in fw for x in ("PIN_RTC_INT = 3", "PIN_TTP223  = 4", "PIN_MOTOR   = 5", "PIN_TOMBOL = 9", "PIN_LED    = 8")) and '#include "MochiAlarmCore.h"' in fw)
+check("native alarm controls live in the Mochi destination without adding a bottom-nav item", "addAlarmCard();" in main and "private void addAlarmCard()" in main and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
+check("native alarm controls synchronize local phone time and use RTC API", all(x in main for x in ('"/api/clock"', '"/api/alarms"', "syncAlarmClock()", "refreshAlarmList()", "TimePicker(this)")))
+check("native alarm screen clearly labels sound as not yet supported", "Suara dan pilihan ringtone akan aktif setelah modul MAX98357A/I²S diintegrasikan." in main)
+check("native alarm editing is blocked when RTC is unavailable or time is invalid", "edit.setEnabled(rtcAvailable && clockValid)" in main)
 check("clock, alarm, and physical stop APIs are registered", all(x in fw for x in ('server.on("/api/clock", HTTP_GET, hClock);', 'server.on("/api/alarms", HTTP_GET, hAlarms);', 'server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);')))
 check("audio is explicitly reported unavailable until I2S player exists", "soundSupported" in fw and "audio belum tersedia" in fw)
 check("enabled RTC alarms require working vibration output in this milestone", "entry.enabled && !entry.vibration" in alarm_header)
