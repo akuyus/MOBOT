@@ -211,6 +211,7 @@ public:
     int64_t bestEpoch = INT64_MAX;
     int bestId = -1;
     int bestWeekday = -1;
+    bool expiredOneShot = false;
 
     for (uint8_t id = 0; id < ALARM_COUNT; ++id) {
       const Alarm &a = alarms[id];
@@ -225,6 +226,9 @@ public:
           bestEpoch = candidate;
           bestId = id;
           bestWeekday = weekdayFromSerial(targetDay);
+        } else if (candidate <= nowEpoch) {
+          alarms[id].enabled = 0;
+          expiredOneShot = true;
         }
         continue;
       }
@@ -244,6 +248,8 @@ public:
         }
       }
     }
+
+    if (expiredOneShot) persist();
 
     if (bestId < 0 || bestWeekday < 1 || bestWeekday > 7) {
       disableAlarm1();
