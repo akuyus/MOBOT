@@ -3036,7 +3036,7 @@ public class MainActivity extends Activity {
 
         TextView soundNote = text(alarmSoundSupported
                 ? "Suara dan getar dapat diaktifkan secara terpisah."
-                : "Speaker/MAX98357A belum terdeteksi. Alarm getar tetap dapat digunakan.",
+                : "Audio I2S belum siap. Alarm getar tetap dapat digunakan.",
                 10, activePalette.muted, false);
         form.addView(soundNote);
 
