@@ -93,3 +93,12 @@ Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, tim
 ## Mode themes
 
 Each mode now has its own visual identity: **Mochi Garden** (Ekspresi, pink), **Midnight Transit** (Maps, cyan), **Fern Trail** (GPX, leaf green), and **Warm Archive** (Riwayat, amber). The native app presents Riwayat as a dedicated fourth destination. See [design-system/mode-themes.md](design-system/mode-themes.md) and [design-system/tokens.json](design-system/tokens.json).
+
+
+## Firmware v2.4 — RTC, alarm, audio, dan penghematan daya
+
+Firmware branch pengembangan menambahkan DS3231 dengan 8 slot alarm mingguan/sekali-jalan, TTP223 sebagai penghenti alarm, motor getar via MOSFET, dan output audio MAX98357A/I²S. Perpustakaan ringtone mendukung tiga chime bawaan serta WAV PCM 16-bit mono 16 kHz hingga 420 KB di LittleFS. Aplikasi Android mengelola alarm dan ringtone dari area Mochi tanpa menambah tab utama.
+
+Deep Sleep manual dan otomatis memakai RTC/tombol wake di GPIO3. Auto sleep dapat diatur 0 atau 5–60 menit dan ditahan ketika charger terdeteksi pada GPIO21. Lihat [FIRMWARE_API.md](docs/FIRMWARE_API.md) dan [MOCHI_V2_WIRING.md](docs/MOCHI_V2_WIRING.md).
+
+**Batas verifikasi:** CI membangun kode, tetapi pengujian audio, kapasitas LittleFS, arus, charger detection, wake RTC, dan wake tombol harus dilakukan pada unit ESP32-C3 SuperMini dan rangkaian fisik yang sebenarnya.
