@@ -80,6 +80,8 @@ check("TTP223 active-high input has an internal pulldown and stale RTC flags are
 check("Android deep sleep control is added without changing the four primary tabs", all(x in main for x in ("confirmManualSleep()","setDeepSleepMinutes(","deepSleepMinutes","/api/power")) and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
 
 check("native alarm controls live in the Mochi destination without adding a bottom-nav item", "addAlarmCard();" in main and "private void addAlarmCard()" in main and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
+check("Mochi alarm list stays compact by hiding unused slots", "if (!hasConfig) continue;" in main and "private final boolean[] alarmSlotConfigured = new boolean[8]" in main and "if (!alarmSlotConfigured[id]) return id;" in main)
+check("alarm creation is disabled until RTC and phone clock are validated", 'alarmAddButton.setEnabled(false);' in main and "alarmAddButton.setEnabled(true);" in main)
 check("native alarm controls synchronize local phone time and use RTC API", all(x in main for x in ('"/api/clock"', '"/api/alarms"', "syncAlarmClock()", "refreshAlarmList()", "TimePicker(this)")))
 check("native alarm editor exposes independent sound and vibration controls", "Suara dan pilihan ringtone" not in main and "Getar saat alarm aktif" in main and "playRingtonePreview" in main)
 check("native alarm editor supports one-shot date and weekly recurring schedules", all(x in main for x in ("Sekali saja (pilih tanggal)", "datePicker.getYear()", "datePicker.getMonth() + 1", "datePicker.getDayOfMonth()", "if (!oneShot.isChecked())", "weekdays.setVisibility(checked ? View.GONE : View.VISIBLE)")))
