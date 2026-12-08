@@ -50,6 +50,9 @@ public:
 
     pinMode(pinInt, INPUT_PULLUP);
     pinMode(pinTouch, INPUT);
+    lastTouch = digitalRead(pinTouch) == HIGH;
+    touchArmed = !lastTouch;
+    touchChangedAt = millis();
     pinMode(pinMotor, OUTPUT);
     digitalWrite(pinMotor, LOW);
 
@@ -170,7 +173,8 @@ public:
     activeAlarmId = -1;
     motorOn = false;
     digitalWrite(pinMotor, LOW);
-    lastTouch = digitalRead(pinTouch);
+    lastTouch = digitalRead(pinTouch) == HIGH;
+    touchArmed = !lastTouch;
     touchChangedAt = millis();
     if (rtcAvailable) scheduleNext();
   }
@@ -184,7 +188,9 @@ public:
     if (touch != lastTouch) {
       lastTouch = touch;
       touchChangedAt = now;
-    } else if (alarmActive && touch && (uint32_t)(now - touchChangedAt) >= 35) {
+      if (!touch) touchArmed = true; // arm only after the sensor has returned to idle
+    } else if (alarmActive && touch && touchArmed &&
+               (uint32_t)(now - touchChangedAt) >= 35) {
       stop();
     }
 
@@ -298,6 +304,7 @@ private:
   bool alarmActive = false;
   bool motorOn = false;
   bool lastTouch = false;
+  bool touchArmed = false;
   int8_t armedId = -1;
   int8_t activeAlarmId = -1;
   uint32_t nextMotorChange = 0;
@@ -359,12 +366,23 @@ private:
     prefs.putChar("armed", armedId);
 
     if (firedId >= 0 && firedId < (int8_t)ALARM_COUNT && alarms[firedId].enabled) {
+      const Alarm &fired = alarms[firedId];
+      if (fired.daysMask == 0) {
+        // DS3231 Alarm1 can match day-of-month, but not month/year.
+        // Ignore the monthly false match until the full one-shot date matches.
+        Clock now{};
+        if (!getClock(now) || !now.valid ||
+            now.year != fired.year || now.month != fired.month || now.day != fired.day) {
+          scheduleNext();
+          return;
+        }
+      }
       activeAlarmId = firedId;
       alarmActive = true;
       motorOn = false;
       nextMotorChange = millis();
-      if (alarms[firedId].daysMask == 0) {
-        alarms[firedId].enabled = 0; // one-shot alarms are consumed once fired
+      if (fired.daysMask == 0) {
+        alarms[firedId].enabled = 0; // one-shot alarms are consumed only on the exact full date
         persist();
       }
     } else {
