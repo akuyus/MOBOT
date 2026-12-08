@@ -2986,6 +2986,44 @@ public class MainActivity extends Activity {
         }
         form.addView(weekdays);
 
+        android.widget.CheckBox oneShot = new android.widget.CheckBox(this);
+        oneShot.setText("Sekali saja (pilih tanggal)");
+        oneShot.setTextSize(13);
+        oneShot.setTextColor(activePalette.text);
+        oneShot.setMinHeight(dp(44));
+        boolean existingOneShot = existing != null && hasConfig
+                && existing.optInt("days", 0) == 0;
+        oneShot.setChecked(existingOneShot);
+        form.addView(oneShot);
+
+        TextView dateLabel = text("Tanggal alarm", 12, activePalette.muted, true);
+        form.addView(dateLabel);
+        java.util.Calendar dateDefault = java.util.Calendar.getInstance();
+        dateDefault.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        int alarmYear = existingOneShot ? existing.optInt("year", dateDefault.get(java.util.Calendar.YEAR))
+                : dateDefault.get(java.util.Calendar.YEAR);
+        int alarmMonth = existingOneShot ? existing.optInt("month", dateDefault.get(java.util.Calendar.MONTH) + 1)
+                : dateDefault.get(java.util.Calendar.MONTH) + 1;
+        int alarmDay = existingOneShot ? existing.optInt("day", dateDefault.get(java.util.Calendar.DAY_OF_MONTH))
+                : dateDefault.get(java.util.Calendar.DAY_OF_MONTH);
+        android.widget.DatePicker datePicker = new android.widget.DatePicker(this);
+        datePicker.updateDate(alarmYear, Math.max(0, alarmMonth - 1), alarmDay);
+        datePicker.setMinDate(System.currentTimeMillis() - 86400000L);
+        datePicker.setVisibility(existingOneShot ? View.VISIBLE : View.GONE);
+        dateLabel.setVisibility(existingOneShot ? View.VISIBLE : View.GONE);
+        if (existingOneShot) {
+            repeatLabel.setVisibility(View.GONE);
+            weekdays.setVisibility(View.GONE);
+        }
+        oneShot.setOnCheckedChangeListener((buttonView, checked) -> {
+            repeatLabel.setVisibility(checked ? View.GONE : View.VISIBLE);
+            weekdays.setVisibility(checked ? View.GONE : View.VISIBLE);
+            dateLabel.setVisibility(checked ? View.VISIBLE : View.GONE);
+            datePicker.setVisibility(checked ? View.VISIBLE : View.GONE);
+        });
+        form.addView(datePicker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         android.widget.CheckBox sound = new android.widget.CheckBox(this);
         sound.setText("Suara melalui speaker");
         sound.setTextSize(13);
@@ -3046,13 +3084,15 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Simpan", (dialog, which) -> {
                     int mask = 0;
-                    for (int i = 0; i < weekdays.getChildCount(); i++) {
-                        View child = weekdays.getChildAt(i);
-                        if (child instanceof Chip && ((Chip) child).isChecked()) mask |= (1 << i);
-                    }
-                    if (mask == 0) {
-                        toast("Pilih minimal satu hari pengulangan.");
-                        return;
+                    if (!oneShot.isChecked()) {
+                        for (int i = 0; i < weekdays.getChildCount(); i++) {
+                            View child = weekdays.getChildAt(i);
+                            if (child instanceof Chip && ((Chip) child).isChecked()) mask |= (1 << i);
+                        }
+                        if (mask == 0) {
+                            toast("Pilih minimal satu hari pengulangan atau aktifkan alarm sekali saja.");
+                            return;
+                        }
                     }
                     boolean wantsVibration = vibration.isChecked();
                     boolean wantsSound = sound.isChecked();
@@ -3074,6 +3114,11 @@ public class MainActivity extends Activity {
                             + "&vibration=" + (wantsVibration ? 1 : 0)
                             + "&sound=" + (wantsSound ? 1 : 0)
                             + "&ringtone=" + ringtoneId;
+                    if (oneShot.isChecked()) {
+                        body += "&year=" + datePicker.getYear()
+                                + "&month=" + (datePicker.getMonth() + 1)
+                                + "&day=" + datePicker.getDayOfMonth();
+                    }
                     postAlarmMutation(body, "Jadwal alarm disimpan.");
                 });
         if (hasConfig) {
