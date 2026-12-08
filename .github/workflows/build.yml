@@ -72,4 +72,5 @@ jobs:
           mkdir -p /tmp/MochiRobot_v2
           cp firmware/MochiRobot_v2.ino /tmp/MochiRobot_v2/MochiRobot_v2.ino
           cp firmware/MochiAlarmCore.h /tmp/MochiRobot_v2/MochiAlarmCore.h
+          cp firmware/MochiAudioCore.h /tmp/MochiRobot_v2/MochiAudioCore.h
           arduino-cli compile --fqbn esp32:esp32:esp32c3 --warnings all /tmp/MochiRobot_v2
