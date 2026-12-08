@@ -169,6 +169,10 @@ public class MainActivity extends Activity {
     private org.json.JSONArray ringtoneCatalog = new org.json.JSONArray();
     private android.widget.SeekBar alarmVolumeSeek;
     private TextView alarmVolumeValue;
+    private android.widget.SeekBar deepSleepSeek;
+    private TextView deepSleepSummary;
+    private MaterialButton manualSleepButton;
+    private boolean chargerConnected = false;
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -2654,6 +2658,37 @@ public class MainActivity extends Activity {
             }
         });
 
+        TextView powerTitle = text("Daya & Deep Sleep", 13, activePalette.text, true);
+        LinearLayout.LayoutParams powerTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        powerTitleLp.topMargin = dp(16);
+        alarmCard.addView(powerTitle, powerTitleLp);
+        deepSleepSummary = text("Auto sleep: 15 menit · mematikan Wi-Fi dan layar saat tidak digunakan.",
+                11, activePalette.muted, false);
+        LinearLayout.LayoutParams sleepSummaryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sleepSummaryLp.topMargin = dp(4);
+        alarmCard.addView(deepSleepSummary, sleepSummaryLp);
+        deepSleepSeek = new android.widget.SeekBar(this);
+        deepSleepSeek.setMax(12); // 0=off, 1..12 = 5..60 menit
+        deepSleepSeek.setProgress(3); // default 15 menit
+        alarmCard.addView(deepSleepSeek, matchHeight(dp(40)));
+        deepSleepSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                updateDeepSleepLabel(progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                int minutes = seekBar.getProgress() == 0 ? 0 : seekBar.getProgress() * 5;
+                setDeepSleepMinutes(minutes);
+            }
+        });
+        manualSleepButton = button("Tidur sekarang", false);
+        LinearLayout.LayoutParams manualSleepLp = matchHeight(dp(44));
+        manualSleepLp.topMargin = dp(6);
+        alarmCard.addView(manualSleepButton, manualSleepLp);
+        manualSleepButton.setOnClickListener(v -> confirmManualSleep());
+
         modeContainer.addView(alarmCard);
         refreshAlarmList();
     }
@@ -2669,11 +2704,13 @@ public class MainActivity extends Activity {
                 JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
                 JSONObject ringtones = requestRobotJson(host, "/api/ringtones", "GET", null);
                 JSONObject audioState = requestRobotJson(host, "/api/audio", "GET", null);
+                JSONObject powerState = requestRobotJson(host, "/api/power", "GET", null);
                 runOnUiThread(() -> {
                     alarmRequestPending = false;
                     renderAlarmList(clock, alarms);
                     renderRingtoneCatalog(ringtones);
                     renderAudioState(audioState);
+                    renderPowerState(powerState);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -3360,6 +3397,69 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> toast("Perubahan ringtone gagal: " + e.getMessage()));
             }
         });
+    }
+
+    private void updateDeepSleepLabel(int progress) {
+        if (deepSleepSummary == null) return;
+        if (progress == 0) {
+            deepSleepSummary.setText("Auto sleep: nonaktif · gunakan tombol tidur manual.");
+        } else {
+            deepSleepSummary.setText("Auto sleep: " + (progress * 5)
+                    + " menit · nonaktif otomatis saat charger terdeteksi.");
+        }
+    }
+
+    private void renderPowerState(JSONObject state) {
+        if (state == null) return;
+        chargerConnected = state.optBoolean("charger", false);
+        int minutes = Math.max(0, Math.min(60, state.optInt("deepSleepMinutes", 15)));
+        if (deepSleepSeek != null) {
+            int progress = minutes == 0 ? 0 : Math.max(1, Math.min(12, minutes / 5));
+            deepSleepSeek.setProgress(progress);
+            updateDeepSleepLabel(progress);
+        }
+        if (deepSleepSummary != null && chargerConnected) {
+            deepSleepSummary.setText("Charger tersambung · auto Deep Sleep ditahan.");
+        }
+        if (manualSleepButton != null) {
+            manualSleepButton.setEnabled(!state.optBoolean("alarmActive", false));
+        }
+    }
+
+    private void setDeepSleepMinutes(int minutes) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/power", "POST", "deepSleepMinutes=" + minutes);
+                JSONObject state = requestRobotJson(host, "/api/power", "GET", null);
+                runOnUiThread(() -> {
+                    renderPowerState(state);
+                    toast(minutes == 0 ? "Auto Deep Sleep dinonaktifkan."
+                            : "Auto Deep Sleep diatur " + minutes + " menit.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Pengaturan daya gagal: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void confirmManualSleep() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tidurkan Mochi?")
+                .setMessage("Wi-Fi dan layar akan mati. Alarm RTC tetap dapat membangunkan robot. Untuk bangun manual, tekan tombol wake yang dipasang pada GPIO3.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Tidur sekarang", (dialog, which) -> {
+                    final String host = saveRobotHost();
+                    io.execute(() -> {
+                        try {
+                            requestRobotJson(host, "/api/power", "POST", "action=sleep");
+                            runOnUiThread(() -> toast("Mochi masuk Deep Sleep."));
+                        } catch (Exception e) {
+                            runOnUiThread(() -> toast("Mochi tidak dapat tidur: " + e.getMessage()));
+                        }
+                    });
+                })
+                .show();
     }
 
     private void robotPost(String path, String body) {
