@@ -173,6 +173,7 @@ public class MainActivity extends Activity {
     private TextView deepSleepSummary;
     private MaterialButton manualSleepButton;
     private boolean chargerConnected = false;
+    private final boolean[] alarmSlotConfigured = new boolean[8];
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -2847,7 +2848,9 @@ public class MainActivity extends Activity {
             boolean hasConfig = enabled || days != 0 || hour != 0 || minute != 0
                     || alarm.optInt("year", 0) != 0 || alarm.optInt("month", 0) != 0
                     || alarm.optInt("day", 0) != 0 || vibration || sound;
-            if (hasConfig) configured++;
+            if (id >= 0 && id < alarmSlotConfigured.length) alarmSlotConfigured[id] = hasConfig;
+            if (!hasConfig) continue;
+            configured++;
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
@@ -2891,7 +2894,7 @@ public class MainActivity extends Activity {
 
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowLp.topMargin = dp(8);
+            if (configured > 1) rowLp.topMargin = dp(8);
             alarmListContainer.addView(row, rowLp);
         }
 
@@ -2916,18 +2919,8 @@ public class MainActivity extends Activity {
     }
 
     private int findFreeAlarmSlot() {
-        if (alarmListContainer == null) return -1;
-        // The RTC exposes eight fixed slots; the rendered list uses one row per slot.
-        for (int i = 0; i < 8; i++) {
-            View row = alarmListContainer.getChildAt(i);
-            if (!(row instanceof LinearLayout)) return i;
-            LinearLayout candidate = (LinearLayout) row;
-            if (candidate.getChildCount() < 3) return i;
-            View heading = candidate.getChildAt(0);
-            if (heading instanceof LinearLayout && ((LinearLayout) heading).getChildCount() > 1) {
-                TextView time = (TextView) ((LinearLayout) heading).getChildAt(1);
-                if ("Belum diatur".contentEquals(time.getText())) return i;
-            }
+        for (int id = 0; id < alarmSlotConfigured.length; id++) {
+            if (!alarmSlotConfigured[id]) return id;
         }
         return -1;
     }
