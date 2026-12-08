@@ -1660,16 +1660,37 @@ void hAlarms() {
 
   MochiAlarmCore::Alarm a{};
   mochiAlarm.getAlarm((uint8_t)id, a);
-  if (server.hasArg("enabled")) a.enabled = server.arg("enabled").toInt() ? 1 : 0;
-  if (server.hasArg("hour")) a.hour = (uint8_t)server.arg("hour").toInt();
-  if (server.hasArg("minute")) a.minute = (uint8_t)server.arg("minute").toInt();
-  if (server.hasArg("days")) a.daysMask = (uint8_t)server.arg("days").toInt();
-  if (server.hasArg("vibration")) a.vibration = server.arg("vibration").toInt() ? 1 : 0;
-  if (server.hasArg("sound")) a.sound = server.arg("sound").toInt() ? 1 : 0;
+
+  // Validate raw form values before narrowing to uint8_t/uint16_t.
+  long rawEnabled = server.hasArg("enabled") ? server.arg("enabled").toInt() : a.enabled;
+  long rawHour = server.hasArg("hour") ? server.arg("hour").toInt() : a.hour;
+  long rawMinute = server.hasArg("minute") ? server.arg("minute").toInt() : a.minute;
+  long rawDays = server.hasArg("days") ? server.arg("days").toInt() : a.daysMask;
+  long rawVibration = server.hasArg("vibration") ? server.arg("vibration").toInt() : a.vibration;
+  long rawSound = server.hasArg("sound") ? server.arg("sound").toInt() : a.sound;
+  long rawYear = server.hasArg("year") ? server.arg("year").toInt() : a.year;
+  long rawMonth = server.hasArg("month") ? server.arg("month").toInt() : a.month;
+  long rawDay = server.hasArg("day") ? server.arg("day").toInt() : a.day;
+  if (rawEnabled < 0 || rawEnabled > 1 || rawHour < 0 || rawHour > 23 ||
+      rawMinute < 0 || rawMinute > 59 || rawDays < 0 || rawDays > 127 ||
+      rawVibration < 0 || rawVibration > 1 || rawSound < 0 || rawSound > 1 ||
+      (server.hasArg("year") && (rawYear < 2000 || rawYear > 2199)) ||
+      (server.hasArg("month") && (rawMonth < 1 || rawMonth > 12)) ||
+      (server.hasArg("day") && (rawDay < 1 || rawDay > 31))) {
+    galatJson(400, "nilai alarm di luar rentang");
+    return;
+  }
+
+  a.enabled = (uint8_t)rawEnabled;
+  a.hour = (uint8_t)rawHour;
+  a.minute = (uint8_t)rawMinute;
+  a.daysMask = (uint8_t)rawDays;
+  a.vibration = (uint8_t)rawVibration;
+  a.sound = (uint8_t)rawSound;
   if (server.hasArg("ringtone")) salinTeksAscii(a.ringtone, sizeof(a.ringtone), server.arg("ringtone"));
-  if (server.hasArg("year")) a.year = (uint16_t)server.arg("year").toInt();
-  if (server.hasArg("month")) a.month = (uint8_t)server.arg("month").toInt();
-  if (server.hasArg("day")) a.day = (uint8_t)server.arg("day").toInt();
+  if (server.hasArg("year")) a.year = (uint16_t)rawYear;
+  if (server.hasArg("month")) a.month = (uint8_t)rawMonth;
+  if (server.hasArg("day")) a.day = (uint8_t)rawDay;
 
   if (a.enabled && a.sound && !mochiAudio.available()) {
     galatJson(503, "audio belum siap");
