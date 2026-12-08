@@ -275,7 +275,6 @@ public:
       + "{\"id\":\"mochi_bell\",\"name\":\"Mochi Bell\",\"builtin\":true},"
       + "{\"id\":\"soft_rise\",\"name\":\"Soft Rise\",\"builtin\":true},"
       + "{\"id\":\"pixel_pulse\",\"name\":\"Pixel Pulse\",\"builtin\":true}";
-    bool first = true;
     if (fsReady) {
       File root = LittleFS.open("/");
       if (root && root.isDirectory()) {
@@ -288,8 +287,7 @@ public:
             if (validUserId(id)) {
               String label = id.substring(5);
               label.replace("_", " ");
-              if (!first) out += ",";
-              first = false;
+              out += ",";
               out += "{\"id\":\"" + id + "\",\"name\":\"" + label
                 + "\",\"builtin\":false}";
             }
