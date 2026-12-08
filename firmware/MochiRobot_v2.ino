@@ -35,6 +35,7 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include "MochiAlarmCore.h"
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -93,6 +94,11 @@ const int PIN_SDA    = 0;   // OLED SDA
 const int PIN_SCL    = 1;   // OLED SCL
 const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
 const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
+const int PIN_RTC_INT = 3;   // DS3231 INT/SQW, active-low
+const int PIN_TTP223  = 4;   // TTP223 OUT, active-high; khusus stop alarm
+const int PIN_MOTOR   = 5;   // MOSFET driver motor getar, active-high
+
+MochiAlarmCore mochiAlarm;
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 uint8_t kebutuhanLapar=18, kebutuhanHaus=14, kebutuhanCapek=8;
@@ -1331,7 +1337,7 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.2-oled-gpx";
+const char VERSI[] = "2.3-rtc-alarm";
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1559,6 +1565,112 @@ void hReset() {
   kirimJson("{\"ok\":true}");
 }
 
+
+// ---- RTC, alarm, dan getaran; API ini dipakai aplikasi Android, bukan halaman web ----
+void hClock() {
+  sentuhWifi();
+  if (server.method() == HTTP_GET) {
+    MochiAlarmCore::Clock c{};
+    const bool ok = mochiAlarm.getClock(c);
+    char b[180];
+    if (!ok) {
+      snprintf(b, sizeof(b), "{\"ok\":false,\"available\":%d,\"valid\":false}",
+        mochiAlarm.available() ? 1 : 0);
+    } else {
+      snprintf(b, sizeof(b),
+        "{\"ok\":true,\"available\":1,\"valid\":%d,\"year\":%u,\"month\":%u,\"day\":%u,\"weekday\":%u,\"hour\":%u,\"minute\":%u,\"second\":%u}",
+        c.valid ? 1 : 0, c.year, c.month, c.day, c.weekday, c.hour, c.minute, c.second);
+    }
+    kirimJson(b);
+    return;
+  }
+
+  if (!server.hasArg("year") || !server.hasArg("month") || !server.hasArg("day") ||
+      !server.hasArg("hour") || !server.hasArg("minute")) {
+    galatJson(400, "waktu tidak lengkap");
+    return;
+  }
+  long y = server.arg("year").toInt();
+  long mo = server.arg("month").toInt();
+  long d = server.arg("day").toInt();
+  long h = server.arg("hour").toInt();
+  long mi = server.arg("minute").toInt();
+  long sec = server.hasArg("second") ? server.arg("second").toInt() : 0;
+  if (y < 2000 || y > 2199 || mo < 1 || mo > 12 || d < 1 || d > 31 ||
+      h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59) {
+    galatJson(400, "waktu tidak valid");
+    return;
+  }
+  if (!mochiAlarm.setClock((uint16_t)y, (uint8_t)mo, (uint8_t)d,
+                           (uint8_t)h, (uint8_t)mi, (uint8_t)sec)) {
+    galatJson(503, "RTC tidak tersedia atau tanggal tidak valid");
+    return;
+  }
+  kirimJson("{\"ok\":true}");
+}
+
+void hAlarms() {
+  sentuhWifi();
+  if (server.method() == HTTP_GET) {
+    char b[1500]; Buf j(b, sizeof b);
+    j.f("{\"ok\":true,\"available\":%d,\"soundSupported\":false,\"items\":[",
+      mochiAlarm.available() ? 1 : 0);
+    for (uint8_t i = 0; i < MochiAlarmCore::ALARM_COUNT; ++i) {
+      MochiAlarmCore::Alarm a{};
+      mochiAlarm.getAlarm(i, a);
+      j.f("%s{\"id\":%u,\"enabled\":%u,\"hour\":%u,\"minute\":%u,\"days\":%u,\"vibration\":%u,\"year\":%u,\"month\":%u,\"day\":%u}",
+        i ? "," : "", i, a.enabled, a.hour, a.minute, a.daysMask,
+        a.vibration, a.year, a.month, a.day);
+    }
+    j.f("]}");
+    kirimJson(b);
+    return;
+  }
+
+  if (!mochiAlarm.available()) { galatJson(503, "RTC tidak tersedia"); return; }
+  if (!server.hasArg("id")) { galatJson(400, "id"); return; }
+  long id = server.arg("id").toInt();
+  if (id < 0 || id >= MochiAlarmCore::ALARM_COUNT) { galatJson(400, "id"); return; }
+
+  String action = server.hasArg("action") ? server.arg("action") : String("save");
+  if (action == "delete") {
+    if (!mochiAlarm.deleteAlarm((uint8_t)id)) { galatJson(400, "hapus alarm"); return; }
+    kirimJson("{\"ok\":true,\"deleted\":true}");
+    return;
+  }
+
+  MochiAlarmCore::Alarm a{};
+  mochiAlarm.getAlarm((uint8_t)id, a);
+  if (server.hasArg("enabled")) a.enabled = server.arg("enabled").toInt() ? 1 : 0;
+  if (server.hasArg("hour")) a.hour = (uint8_t)server.arg("hour").toInt();
+  if (server.hasArg("minute")) a.minute = (uint8_t)server.arg("minute").toInt();
+  if (server.hasArg("days")) a.daysMask = (uint8_t)server.arg("days").toInt();
+  if (server.hasArg("vibration")) a.vibration = server.arg("vibration").toInt() ? 1 : 0;
+  if (server.hasArg("year")) a.year = (uint16_t)server.arg("year").toInt();
+  if (server.hasArg("month")) a.month = (uint8_t)server.arg("month").toInt();
+  if (server.hasArg("day")) a.day = (uint8_t)server.arg("day").toInt();
+
+  // Sound is intentionally rejected until the I2S/WAV player is installed.
+  if (server.hasArg("sound") && server.arg("sound").toInt() != 0) {
+    galatJson(501, "audio belum tersedia pada firmware ini");
+    return;
+  }
+  if (!mochiAlarm.saveAlarm((uint8_t)id, a)) {
+    galatJson(400, "data alarm tidak valid");
+    return;
+  }
+  char b[80];
+  snprintf(b, sizeof(b), "{\"ok\":true,\"id\":%ld}", id);
+  kirimJson(b);
+}
+
+void hAlarmStop() {
+  sentuhWifi();
+  if (!mochiAlarm.active()) { galatJson(409, "alarm tidak aktif"); return; }
+  mochiAlarm.stop();
+  kirimJson("{\"ok\":true,\"stopped\":true}");
+}
+
 void hTidakAda() {
   sentuhWifi();
   if (server.uri().startsWith("/api/")) { galatJson(404, "tidak ada"); return; }
@@ -1578,6 +1690,11 @@ void siapkanRute() {
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
+  server.on("/api/clock", HTTP_GET, hClock);
+  server.on("/api/clock", HTTP_POST, hClock);
+  server.on("/api/alarms", HTTP_GET, hAlarms);
+  server.on("/api/alarms", HTTP_POST, hAlarms);
+  server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);
   server.onNotFound(hTidakAda);
 }
 
@@ -1748,6 +1865,9 @@ void setup() {
   Wire.setClock(400000);
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
+  if (!mochiAlarm.begin(Wire, PIN_RTC_INT, PIN_TTP223, PIN_MOTOR)) {
+    Serial.println("[ALARM] RTC belum siap; OLED dan Wi-Fi tetap berjalan.");
+  }
   randomSeed(esp_random());
 
   idxKaget = cariEfek("kaget");
@@ -1768,7 +1888,7 @@ void setup() {
   tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
 
   if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
-  Serial.println("Mochi v2.2 OLED + GPX siap. Diam 3 menit = marah; BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset.");
+  Serial.println("Mochi v2.3 RTC Alarm siap. OLED 0.96 + ESP32-C3 SuperMini; kontrol BOOT tetap dipertahankan.");
 }
 
 void loop() {
@@ -1781,6 +1901,7 @@ void loop() {
   cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
+  mochiAlarm.loop(now); // TTP223 menghentikan alarm; motor digerakkan melalui MOSFET
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
