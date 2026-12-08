@@ -2873,7 +2873,8 @@ public class MainActivity extends Activity {
             heading.addView(time);
             row.addView(heading);
 
-            String outputs = (sound ? "Suara: " + ringtone : "Suara mati")
+            String outputs = (sound ? "Suara: " + ringtone
+                    + (alarmSoundSupported ? "" : " (belum siap)") : "Suara mati")
                     + (vibration ? "  ·  Getar aktif" : "  ·  Getar mati");
             String detail = hasConfig ? describeAlarmDays(days) + "  ·  " + outputs : "Slot kosong";
             TextView subtitle = text(detail, 11, activePalette.muted, false);
@@ -3025,7 +3026,8 @@ public class MainActivity extends Activity {
         sound.setTextSize(13);
         sound.setTextColor(activePalette.text);
         sound.setMinHeight(dp(44));
-        sound.setChecked(existing != null && existing.optInt("sound", 0) == 1);
+        sound.setChecked(existing != null && existing.optInt("sound", 0) == 1
+                && alarmSoundSupported);
         sound.setEnabled(alarmSoundSupported);
         LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3132,8 +3134,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (enabled && sound && !alarmSoundSupported) {
-            toast("Modul audio belum siap.");
-            return;
+            if (!vibration) {
+                toast("Modul audio belum siap dan getaran mati. Alarm tidak dapat diaktifkan.");
+                return;
+            }
+            sound = false;
+            toast("Audio belum siap; alarm akan memakai getaran saja.");
         }
         String body = "id=" + id
                 + "&enabled=" + (enabled ? 1 : 0)
@@ -3358,6 +3364,7 @@ public class MainActivity extends Activity {
     private void renderAudioState(JSONObject state) {
         if (state == null || alarmVolumeSeek == null) return;
         int volume = Math.max(10, Math.min(90, state.optInt("volume", 45)));
+        alarmVolumeSeek.setEnabled(state.optBoolean("available", false));
         alarmVolumeSeek.setProgress(volume - 10);
         if (alarmVolumeValue != null) alarmVolumeValue.setText(volume + "%");
     }
