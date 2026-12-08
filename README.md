@@ -46,6 +46,10 @@ The design-system documents are the source of truth for future native UI migrati
 
 Periksa tegangan dan label pin sebelum menyolder.
 
+## Firmware RTC dan alarm (tahap v2.3)
+
+Firmware menambahkan driver DS3231 tanpa library RTC eksternal, sinkronisasi jam lokal, 8 slot alarm mingguan/sekali jalan, getaran melalui MOSFET, dan TTP223 untuk menghentikan alarm. Pemetaan OLED GPIO0/1, tombol BOOT GPIO9, dan LED onboard GPIO8 tetap. Audio MAX98357A, upload ringtone, serta Deep Sleep belum tersedia pada tahap firmware ini. Kontrak endpoint berada di [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md).
+
 ## Mood dan kebutuhan
 
 - Lapar bertambah 1 poin setiap 2 menit.
