@@ -104,7 +104,9 @@ public:
       return false;
     }
     dataOffset = offset;
+    dataLength = length;
     dataRemaining = length;
+    activeId = id;
     if (!audioFile.seek(dataOffset)) {
       audioFile.close();
       return false;
@@ -119,6 +121,7 @@ public:
     builtin = false;
     if (audioFile) audioFile.close();
     dataRemaining = 0;
+    activeId = "";
     if (ready && tx) {
       int16_t silence[FRAME_COUNT * 2] = {};
       size_t written = 0;
@@ -254,6 +257,49 @@ public:
     return LittleFS.remove(path);
   }
 
+  bool hasRingtone(const String &id) const {
+    if (isBuiltin(id)) return true;
+    if (!fsReady || !validUserId(id)) return false;
+    return LittleFS.exists("/" + id + ".wav");
+  }
+
+  String catalogJson() const {
+    String out = String("{\\"available\\":") + (ready ? "true" : "false")
+      + ",\\"storageAvailable\\":" + (fsReady ? "true" : "false")
+      + ",\\"maxBytes\\":" + String((unsigned long)MAX_UPLOAD_BYTES)
+      + ",\\"format\\":\\"WAV PCM 16-bit mono 16000 Hz\\",\\"items\\":["
+      + "{\\"id\\":\\"mochi_bell\\",\\"name\\":\\"Mochi Bell\\",\\"builtin\\":true},"
+      + "{\\"id\\":\\"soft_rise\\",\\"name\\":\\"Soft Rise\\",\\"builtin\\":true},"
+      + "{\\"id\\":\\"pixel_pulse\\",\\"name\\":\\"Pixel Pulse\\",\\"builtin\\":true}";
+    bool first = false;
+    if (fsReady) {
+      File root = LittleFS.open("/");
+      if (root && root.isDirectory()) {
+        File file = root.openNextFile();
+        while (file) {
+          String name = String(file.name());
+          if (name.startsWith("/")) name.remove(0, 1);
+          if (name.endsWith(".wav")) {
+            String id = name.substring(0, name.length() - 4);
+            if (validUserId(id)) {
+              String label = id.substring(5);
+              label.replace("_", " ");
+              label.toLowerCase();
+              if (!first) { out += ","; first = true; }
+              out += "{\\"id\\":\\"" + id + "\\",\\"name\\":\\"" + label
+                + "\\",\\"builtin\\":false}";
+            }
+          }
+          file.close();
+          file = root.openNextFile();
+        }
+        root.close();
+      }
+    }
+    out += "]}";
+    return out;
+  }
+
   const String &lastUploadId() const { return uploadId; }
 
   static bool isBuiltin(const String &id) {
@@ -348,7 +394,7 @@ private:
   size_t renderFile(int16_t *out) {
     if (!audioFile || !dataRemaining) {
       if (repeat && audioFile && audioFile.seek(dataOffset)) {
-        dataRemaining = (uint32_t)(audioFile.size() - dataOffset);
+        dataRemaining = dataLength;
       } else {
         stop();
         return 0;
@@ -373,7 +419,7 @@ private:
     }
     if (frames < FRAME_COUNT && dataRemaining == 0 && repeat &&
         audioFile.seek(dataOffset)) {
-      dataRemaining = (uint32_t)(audioFile.size() - dataOffset);
+      dataRemaining = dataLength;
     }
     return frames;
   }
@@ -422,7 +468,7 @@ private:
   String uploadPath, finalUploadPath, uploadId;
   String selectedBuiltin;
   String activeId;
-  uint32_t dataOffset = 0, dataRemaining = 0, uploadBytes = 0;
+  uint32_t dataOffset = 0, dataLength = 0, dataRemaining = 0, uploadBytes = 0;
   uint32_t toneSamplesLeft = 0, toneGapLeft = 0, toneGapNext = 0;
   float tonePhase = 0.0f;
   uint16_t toneFrequency = 0;
