@@ -365,6 +365,12 @@ private:
     armedId = -1;
     prefs.putChar("armed", armedId);
 
+    if (firedId < 0 || firedId >= (int8_t)ALARM_COUNT || !alarms[firedId].enabled) {
+      // Ignore stale hardware flags without a matching persisted alarm slot.
+      scheduleNext();
+      return;
+    }
+
     if (firedId >= 0 && firedId < (int8_t)ALARM_COUNT && alarms[firedId].enabled) {
       const Alarm &fired = alarms[firedId];
       if (fired.daysMask == 0) {
@@ -385,11 +391,6 @@ private:
         alarms[firedId].enabled = 0; // one-shot alarms are consumed only on the exact full date
         persist();
       }
-    } else {
-      activeAlarmId = -1;
-      alarmActive = true; // still allow physical stop if RTC flag has no saved index
-      motorOn = false;
-      nextMotorChange = millis();
     }
 
     scheduleNextAfterFire();
