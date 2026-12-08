@@ -2833,6 +2833,7 @@ public class MainActivity extends Activity {
         final boolean hasConfig = existing != null && (existing.optInt("enabled", 0) == 1
                 || existing.optInt("days", 0) != 0 || existing.optInt("hour", 0) != 0
                 || existing.optInt("minute", 0) != 0 || existing.optInt("vibration", 0) == 1
+                || existing.optInt("sound", 0) == 1
                 || existing.optInt("year", 0) != 0 || existing.optInt("month", 0) != 0
                 || existing.optInt("day", 0) != 0);
         java.util.Calendar now = java.util.Calendar.getInstance();
@@ -2882,18 +2883,57 @@ public class MainActivity extends Activity {
         }
         form.addView(weekdays);
 
+        android.widget.CheckBox sound = new android.widget.CheckBox(this);
+        sound.setText("Suara melalui speaker");
+        sound.setTextSize(13);
+        sound.setTextColor(activePalette.text);
+        sound.setMinHeight(dp(44));
+        sound.setChecked(existing != null && existing.optInt("sound", 0) == 1);
+        sound.setEnabled(alarmSoundSupported);
+        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        soundLp.topMargin = dp(8);
+        form.addView(sound, soundLp);
+
+        ArrayList<String> ringtoneIds = new ArrayList<>();
+        ArrayList<String> ringtoneNames = new ArrayList<>();
+        for (int i = 0; i < ringtoneCatalog.length(); i++) {
+            JSONObject item = ringtoneCatalog.optJSONObject(i);
+            if (item == null) continue;
+            ringtoneIds.add(item.optString("id", ""));
+            ringtoneNames.add(item.optString("name", item.optString("id", "Ringtone")));
+        }
+        if (ringtoneIds.isEmpty()) {
+            ringtoneIds.add("mochi_bell"); ringtoneNames.add("Mochi Bell");
+            ringtoneIds.add("soft_rise"); ringtoneNames.add("Soft Rise");
+            ringtoneIds.add("pixel_pulse"); ringtoneNames.add("Pixel Pulse");
+        }
+        android.widget.Spinner ringtone = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ringtoneAdapter = new android.widget.ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, ringtoneNames);
+        ringtoneAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ringtone.setAdapter(ringtoneAdapter);
+        String selectedRingtone = existing == null
+                ? "mochi_bell" : existing.optString("ringtone", "mochi_bell");
+        int selectedIndex = ringtoneIds.indexOf(selectedRingtone);
+        ringtone.setSelection(Math.max(0, selectedIndex));
+        ringtone.setEnabled(alarmSoundSupported);
+        form.addView(ringtone, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
         android.widget.CheckBox vibration = new android.widget.CheckBox(this);
         vibration.setText("Getar saat alarm aktif");
         vibration.setTextSize(13);
         vibration.setTextColor(activePalette.text);
-        vibration.setMinHeight(dp(48));
+        vibration.setMinHeight(dp(44));
         vibration.setChecked(existing == null || existing.optInt("vibration", 1) == 1);
         LinearLayout.LayoutParams vibrationLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vibrationLp.topMargin = dp(8);
         form.addView(vibration, vibrationLp);
 
-        TextView soundNote = text("Suara dan pilihan ringtone akan aktif setelah modul MAX98357A/I²S diintegrasikan.",
+        TextView soundNote = text(alarmSoundSupported
+                ? "Suara dan getar dapat diaktifkan secara terpisah."
+                : "Speaker/MAX98357A belum terdeteksi. Alarm getar tetap dapat digunakan.",
                 10, activePalette.muted, false);
         form.addView(soundNote);
 
@@ -2912,21 +2952,29 @@ public class MainActivity extends Activity {
                         return;
                     }
                     boolean wantsVibration = vibration.isChecked();
-                    boolean enabled = existing == null || existing.optInt("enabled", 0) == 1;
-                    if (enabled && !wantsVibration) {
-                        enabled = false;
-                        toast("Alarm dinonaktifkan karena getar dimatikan; audio belum tersedia.");
+                    boolean wantsSound = sound.isChecked();
+                    if (wantsSound && !alarmSoundSupported) {
+                        toast("Modul audio belum siap.");
+                        return;
                     }
+                    boolean enabled = existing == null || existing.optInt("enabled", 0) == 1;
+                    if (enabled && !wantsVibration && !wantsSound) {
+                        enabled = false;
+                        toast("Alarm disimpan nonaktif karena suara dan getar dimatikan.");
+                    }
+                    String ringtoneId = ringtoneIds.get(Math.max(0, ringtone.getSelectedItemPosition()));
                     int hour = picker.getHour();
                     int minute = picker.getMinute();
                     String body = "id=" + id + "&enabled=" + (enabled ? 1 : 0)
                             + "&hour=" + hour + "&minute=" + minute
-                            + "&days=" + mask + "&vibration=" + (wantsVibration ? 1 : 0);
+                            + "&days=" + mask
+                            + "&vibration=" + (wantsVibration ? 1 : 0)
+                            + "&sound=" + (wantsSound ? 1 : 0)
+                            + "&ringtone=" + ringtoneId;
                     postAlarmMutation(body, "Jadwal alarm disimpan.");
                 });
         if (hasConfig) {
-            builder.setNeutralButton("Hapus", (dialog, which) ->
-                    deleteAlarm(id));
+            builder.setNeutralButton("Hapus", (dialog, which) -> deleteAlarm(id));
         }
         builder.show();
     }
