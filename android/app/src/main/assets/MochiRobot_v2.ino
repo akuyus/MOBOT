@@ -1389,10 +1389,11 @@ void hInfo() {                                        // status ringkas, dipangg
     sisa = total > lewat ? total - lewat : 0;
   }
   char b[512]; Buf j(b, sizeof b);
-  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"ssid\":\"",
+  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"rtc\":%d,\"alarmActive\":%d,\"alarmId\":%d,\"ssid\":\"",
       VERSI,(int)fase,efekAktif>=0?EFEK[efekAktif].kode:"",nAntri,sisa,(int)WiFi.softAPgetStationNum(),
       cfg.petAktif?1:0,(unsigned)kebutuhanLapar,(unsigned)kebutuhanHaus,(unsigned)kebutuhanCapek,mochiMarah?1:0,
-      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal);
+      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal,
+      mochiAlarm.available()?1:0,mochiAlarm.active()?1:0,mochiAlarm.activeId());
   j.aman(cfg.ssid); j.f("\"}");
   kirimJson(b);
 }
