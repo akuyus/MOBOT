@@ -76,6 +76,7 @@ check("charger-aware Deep Sleep uses GPIO3 wake and GPIO21 charger sense", all(x
 check("deep sleep timeout is persisted through firmware settings", all(x in fw for x in ('"dsm"',"deepSleepMenit","deepSleepMinutes")) and "deepSleepMinutes" in fw)
 check("RTC one-shot alarm checks the full calendar date", all(x in alarm_header for x in ("now.year != fired.year","now.month != fired.month","now.day != fired.day")))
 check("TTP223 requires a fresh touch after the alarm begins", "touchArmed" in alarm_header and "if (!touch) touchArmed = true;" in alarm_header)
+check("TTP223 active-high input has an internal pulldown and stale RTC flags are ignored", "pinMode(pinTouch, INPUT_PULLDOWN)" in alarm_header and "Ignore stale hardware flags without a matching persisted alarm slot." in alarm_header)
 check("Android deep sleep control is added without changing the four primary tabs", all(x in main for x in ("confirmManualSleep()","setDeepSleepMinutes(","deepSleepMinutes","/api/power")) and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
 
 check("native alarm controls live in the Mochi destination without adding a bottom-nav item", "addAlarmCard();" in main and "private void addAlarmCard()" in main and "NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4" in main)
