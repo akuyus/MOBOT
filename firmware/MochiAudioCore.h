@@ -264,13 +264,13 @@ public:
   }
 
   String catalogJson() const {
-    String out = String("{\\"available\\":") + (ready ? "true" : "false")
-      + ",\\"storageAvailable\\":" + (fsReady ? "true" : "false")
-      + ",\\"maxBytes\\":" + String((unsigned long)MAX_UPLOAD_BYTES)
-      + ",\\"format\\":\\"WAV PCM 16-bit mono 16000 Hz\\",\\"items\\":["
-      + "{\\"id\\":\\"mochi_bell\\",\\"name\\":\\"Mochi Bell\\",\\"builtin\\":true},"
-      + "{\\"id\\":\\"soft_rise\\",\\"name\\":\\"Soft Rise\\",\\"builtin\\":true},"
-      + "{\\"id\\":\\"pixel_pulse\\",\\"name\\":\\"Pixel Pulse\\",\\"builtin\\":true}";
+    String out = String("{\"available\":") + (ready ? "true" : "false")
+      + ",\"storageAvailable\":" + (fsReady ? "true" : "false")
+      + ",\"maxBytes\":" + String((unsigned long)MAX_UPLOAD_BYTES)
+      + ",\"format\":\"WAV PCM 16-bit mono 16000 Hz\",\"items\":["
+      + "{\"id\":\"mochi_bell\",\"name\":\"Mochi Bell\",\"builtin\":true},"
+      + "{\"id\":\"soft_rise\",\"name\":\"Soft Rise\",\"builtin\":true},"
+      + "{\"id\":\"pixel_pulse\",\"name\":\"Pixel Pulse\",\"builtin\":true}";
     bool first = true;
     if (fsReady) {
       File root = LittleFS.open("/");
@@ -284,10 +284,10 @@ public:
             if (validUserId(id)) {
               String label = id.substring(5);
               label.replace("_", " ");
-              label.toLowerCase();
-              if (!first) out += ",";\n              first = false;
-              out += "{\\"id\\":\\"" + id + "\\",\\"name\\":\\"" + label
-                + "\\",\\"builtin\\":false}";
+              if (!first) out += ",";
+              first = false;
+              out += "{\"id\":\"" + id + "\",\"name\":\"" + label
+                + "\",\"builtin\":false}";
             }
           }
           file.close();
