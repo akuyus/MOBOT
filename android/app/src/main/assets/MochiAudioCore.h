@@ -14,6 +14,7 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 #include <math.h>
 #include <driver/i2s_std.h>
 
@@ -24,6 +25,8 @@ public:
   static const size_t MAX_UPLOAD_BYTES = 420UL * 1024UL;
 
   bool begin(int bclkPin, int wsPin, int dataPin) {
+    prefs.begin("mochiAudio", false);
+    volumePercent = constrain(prefs.getUChar("volume", 45), 10, 90);
     fsReady = LittleFS.begin(false);
 
     i2s_chan_config_t channelConfig =
@@ -74,6 +77,7 @@ public:
 
   void setVolume(uint8_t value) {
     volumePercent = constrain(value, 10, 90);
+    prefs.putUChar("volume", volumePercent);
   }
 
   bool play(const String &id, bool repeat) {
@@ -463,6 +467,7 @@ private:
   }
 
   i2s_chan_handle_t tx = nullptr;
+  Preferences prefs;
   File audioFile;
   File uploadFile;
   String uploadPath, finalUploadPath, uploadId;
