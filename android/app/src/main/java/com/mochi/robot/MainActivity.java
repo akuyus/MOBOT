@@ -2593,6 +2593,7 @@ public class MainActivity extends Activity {
         refresh.setOnClickListener(v -> refreshAlarmList());
 
         alarmAddButton = button("＋  Tambah alarm", true);
+        alarmAddButton.setEnabled(false);
         LinearLayout.LayoutParams addLp = matchHeight(dp(50));
         addLp.topMargin = dp(9);
         alarmCard.addView(alarmAddButton, addLp);
