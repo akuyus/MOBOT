@@ -1349,7 +1349,7 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.3-rtc-alarm";
+const char VERSI[] = "2.4-alarm-audio-sleep";
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1444,6 +1444,7 @@ void hSetPengaturan() {                               // terima sebagian atau se
   String p = server.hasArg("sandi") ? server.arg("sandi") : String(cfg.sandi);
   if (!teksValid(s.c_str(), 1, 14)) { galatJson(400, "ssid"); return; }       // periksa dulu, sebelum ada yang diubah
   if (!teksValid(p.c_str(), 8, 14)) { galatJson(400, "sandi"); return; }
+  interaksi();
   long v;
   if (ambilInt("kec", v)) cfg.kecerahan = klemInt(v, 5, 255);
   if (ambilInt("akt", v)) cfg.aktivitas = klemInt(v, 1, 5);
@@ -1616,6 +1617,7 @@ void hClock() {
     galatJson(400, "waktu tidak valid");
     return;
   }
+  interaksi();
   if (!mochiAlarm.setClock((uint16_t)y, (uint8_t)mo, (uint8_t)d,
                            (uint8_t)h, (uint8_t)mi, (uint8_t)sec)) {
     galatJson(503, "RTC tidak tersedia atau tanggal tidak valid");
@@ -1643,6 +1645,7 @@ void hAlarms() {
     return;
   }
 
+  interaksi();
   if (!mochiAlarm.available()) { galatJson(503, "RTC tidak tersedia"); return; }
   if (!server.hasArg("id")) { galatJson(400, "id"); return; }
   long id = server.arg("id").toInt();
@@ -1692,6 +1695,7 @@ void hRingtones() {
     kirimJson(payload.c_str());
     return;
   }
+  interaksi();
   String action = server.arg("action");
   if (action == "delete") {
     String id = server.arg("id");
@@ -1716,6 +1720,7 @@ void hRingtones() {
 void hRingtonePreview() {
   sentuhWifi();
   if (mochiAlarm.active()) { galatJson(409, "alarm sedang aktif"); return; }
+  interaksi();
   if (!server.hasArg("id") || !mochiAudio.play(server.arg("id"), false)) {
     galatJson(400, "ringtone tidak dapat diputar");
     return;
@@ -1733,6 +1738,7 @@ void hAudio() {
     kirimJson(b);
     return;
   }
+  interaksi();
   if (server.hasArg("volume")) {
     long v = server.arg("volume").toInt();
     if (v < 10 || v > 90) { galatJson(400, "volume 10-90"); return; }
@@ -1767,6 +1773,7 @@ void hRingtoneUploadComplete() {
     return;
   }
   uploadRingtoneStarted = false;
+  interaksi();
   String id = mochiAudio.lastUploadId();
   String payload = String("{\"ok\":true,\"id\":\"") + id + "\"}";
   kirimJson(payload.c_str());
@@ -1775,6 +1782,7 @@ void hRingtoneUploadComplete() {
 void hAlarmStop() {
   sentuhWifi();
   if (!mochiAlarm.active()) { galatJson(409, "alarm tidak aktif"); return; }
+  interaksi();
   mochiAlarm.stop();
   mochiAudio.stop();
   audioAlarmAktif = false;
