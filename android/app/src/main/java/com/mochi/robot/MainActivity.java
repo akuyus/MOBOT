@@ -1899,6 +1899,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_RINGTONE_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                uploadRingtoneFile(data.getData());
+            }
+            return;
+        }
         if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
             Uri uri = data.getData();
