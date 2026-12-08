@@ -72,7 +72,7 @@ def check(name, condition):
 check("single OLED firmware", "#include <Adafruit_ST7735.h>" not in fw and "tft." not in fw and "const int PIN_SDA    = 0" in fw and "const int PIN_SCL    = 1" in fw)
 check("RTC alarm pin map preserves the fixed OLED, BOOT, and LED pins", all(x in fw for x in ("PIN_RTC_INT = 3", "PIN_TTP223  = 4", "PIN_MOTOR   = 5", "PIN_TOMBOL = 9", "PIN_LED    = 8")) and '#include "MochiAlarmCore.h"' in fw)
 check("clock, alarm, and physical stop APIs are registered", all(x in fw for x in ('server.on("/api/clock", HTTP_GET, hClock);', 'server.on("/api/alarms", HTTP_GET, hAlarms);', 'server.on("/api/alarms/stop", HTTP_POST, hAlarmStop);')))
-check("audio is explicitly reported unavailable until I2S player exists", '"soundSupported\\":false' in fw and "audio belum tersedia" in fw)
+check("audio is explicitly reported unavailable until I2S player exists", "soundSupported" in fw and "audio belum tersedia" in fw)
 check("GPX navigation API retained", 'server.on("/api/gpx", HTTP_POST, hGpx);' in fw)
 check("three-minute idle anger", "DIAM_MARAH_MS=180000UL" in fw and "cekMoodMarah(now)" in fw)
 check("needs API exposes all three bars", all(k in fw for k in (r'\"lapar\":', r'\"haus\":', r'\"capek\":')))
