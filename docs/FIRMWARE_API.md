@@ -23,6 +23,8 @@ Form-urlencoded:
 - `minute`: 0–59.
 - `days`: bitmask Minggu sampai Sabtu; bit 0=Minggu, bit 1=Senin, ... bit 6=Sabtu.
 - `vibration`: 0 atau 1.
+- `sound`: 0 atau 1.
+- `ringtone`: ID dari katalog `/api/ringtones` (misalnya `mochi_bell`); diperlukan saat `sound=1`.
 - Untuk alarm sekali jalan, `days=0` dan kirim `year`, `month`, `day`.
 
 Untuk menghapus: `action=delete&id=N`.
@@ -31,6 +33,30 @@ RTC hanya memprogram alarm paling dekat ke Alarm 1 DS3231; seluruh slot disimpan
 
 ### POST /api/alarms/stop
 Menghentikan alarm yang sedang aktif. Ini juga fungsi TTP223 pada GPIO4. Touch hardware tetap menjadi kontrol fisik utama.
+
+
+## Audio dan ringtone
+
+### GET /api/audio
+Mengembalikan `available`, `storageAvailable`, `volume`, dan `playing`.
+
+### POST /api/audio
+Form-urlencoded: `volume=10..90` untuk mengubah level digital, atau `action=stop` untuk menghentikan preview.
+
+### GET /api/ringtones
+Mengembalikan katalog ringtone bawaan dan file pengguna, status audio/penyimpanan, format file, serta batas unggahan.
+
+### POST /api/ringtones
+- `action=rename&id=user_old&name=Nama baru`
+- `action=delete&id=user_old`
+
+Ringtone bawaan tidak dapat dihapus atau diganti nama.
+
+### POST /api/ringtones/preview
+Form-urlencoded `id=...`; memutar pratinjau satu kali. Preview ditolak ketika alarm aktif.
+
+### POST /api/ringtones/upload
+Multipart file dengan field file. Hanya WAV PCM 16-bit mono, 16.000 Hz, ukuran maksimal 420 KB (sekitar 13 detik) yang diterima. Unggahan ditulis sebagai file sementara dan baru dipindah ke katalog setelah header WAV tervalidasi.
 
 ## Hardware
 - OLED tetap SSD1306 128×64 pada GPIO0/1.
