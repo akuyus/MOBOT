@@ -2771,6 +2771,7 @@ public class MainActivity extends Activity {
             LinearLayout controls = new LinearLayout(this);
             controls.setOrientation(LinearLayout.HORIZONTAL);
             MaterialButton edit = button(hasConfig ? "Ubah" : "Atur", false);
+            edit.setEnabled(rtcAvailable && clockValid);
             MaterialButton toggle = button(enabled ? "Nonaktifkan" : "Aktifkan", enabled);
             controls.addView(edit, new LinearLayout.LayoutParams(0, dp(42), 1));
             LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(0, dp(42), 1);
