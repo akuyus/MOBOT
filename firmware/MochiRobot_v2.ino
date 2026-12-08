@@ -1349,7 +1349,7 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.3-rtc-alarm";
+const char VERSI[] = "2.4-alarm-audio-sleep";
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
