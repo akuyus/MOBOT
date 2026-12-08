@@ -2706,6 +2706,7 @@ public class MainActivity extends Activity {
         boolean rtcAvailable = alarms.optBoolean("available", false)
                 && clock.optBoolean("available", false);
         boolean clockValid = clock.optBoolean("valid", false);
+        alarmSoundSupported = alarms.optBoolean("soundSupported", false);
         if (!rtcAvailable) {
             alarmClockStatus.setText("RTC DS3231 belum terdeteksi. Periksa sambungan I²C dan catu 3,3 V.");
             alarmAddButton.setEnabled(false);
@@ -2735,12 +2736,14 @@ public class MainActivity extends Activity {
             final int id = alarm.optInt("id", i);
             boolean enabled = alarm.optInt("enabled", 0) == 1;
             boolean vibration = alarm.optInt("vibration", 0) == 1;
+            boolean sound = alarm.optInt("sound", 0) == 1;
+            String ringtone = alarm.optString("ringtone", "mochi_bell");
             int hour = alarm.optInt("hour", 0);
             int minute = alarm.optInt("minute", 0);
             int days = alarm.optInt("days", 0);
             boolean hasConfig = enabled || days != 0 || hour != 0 || minute != 0
                     || alarm.optInt("year", 0) != 0 || alarm.optInt("month", 0) != 0
-                    || alarm.optInt("day", 0) != 0 || vibration;
+                    || alarm.optInt("day", 0) != 0 || vibration || sound;
             if (hasConfig) configured++;
 
             LinearLayout row = new LinearLayout(this);
@@ -2761,9 +2764,9 @@ public class MainActivity extends Activity {
             heading.addView(time);
             row.addView(heading);
 
-            String detail = hasConfig
-                    ? describeAlarmDays(days) + (vibration ? "  ·  Getar aktif" : "  ·  Getar mati")
-                    : "Slot kosong";
+            String outputs = (sound ? "Suara: " + ringtone : "Suara mati")
+                    + (vibration ? "  ·  Getar aktif" : "  ·  Getar mati");
+            String detail = hasConfig ? describeAlarmDays(days) + "  ·  " + outputs : "Slot kosong";
             TextView subtitle = text(detail, 11, activePalette.muted, false);
             subtitle.setPadding(0, dp(3), 0, dp(8));
             row.addView(subtitle);
