@@ -140,6 +140,10 @@ public:
         entry.daysMask > 0x7F || entry.vibration > 1) return false;
 
     if (entry.enabled && !entry.vibration) return false; // audio belum tersedia; cegah alarm aktif tanpa output
+    if (entry.enabled) {
+      Clock clock{};
+      if (!getClock(clock) || !clock.valid) return false; // jangan simpan alarm aktif tanpa jam RTC valid
+    }
     if (entry.enabled && entry.daysMask == 0 &&
         !validDate(entry.year, entry.month, entry.day)) return false;
 
@@ -325,6 +329,7 @@ private:
   }
 
   void processRtcFlag() {
+    if (digitalRead(pinInt) != LOW) return;
     uint8_t status = 0;
     if (!readReg(0x0F, status) || !(status & 0x01)) return;
 
@@ -398,7 +403,8 @@ private:
     y -= (m <= 2);
     const int era = (y >= 0 ? y : y - 399) / 400;
     const unsigned yoe = (unsigned)(y - era * 400);
-    const unsigned mp = (m > 2) ? (m - 3) : (m + 9);\n    const unsigned doy = (153 * mp + 2) / 5 + d - 1;
+    const unsigned mp = (m > 2) ? (m - 3) : (m + 9);
+    const unsigned doy = (153 * mp + 2) / 5 + d - 1;
     const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     return (int64_t)era * 146097 + (int64_t)doe - 719468;
   }
