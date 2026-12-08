@@ -37,3 +37,13 @@ Tiga bagian aplikasi:
 | BOOT / LED onboard | GPIO9 / GPIO8, tetap |
 
 Gunakan MOSFET untuk motor getar, jangan hubungkan motor langsung ke GPIO. Audio dan Deep Sleep belum tersedia pada firmware v2.3.
+
+## Audio MAX98357A
+| MAX98357A | ESP32-C3 SuperMini |
+|---|---|
+| BCLK | GPIO6 |
+| LRC/WS | GPIO7 |
+| DIN | GPIO10 |
+| VIN/GND | Rel SYS sesuai rangkaian daya / GND |
+
+Speaker hanya dihubungkan antara OUT+ dan OUT− (BTL), bukan ke GND.
