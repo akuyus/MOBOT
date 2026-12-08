@@ -3046,8 +3046,15 @@ public class MainActivity extends Activity {
     }
 
     private void setAlarmEnabled(int id, JSONObject alarm, boolean enabled) {
-        if (enabled && alarm.optInt("vibration", 0) != 1) {
-            toast("Aktifkan getaran atau tunggu dukungan audio.");
+        boolean vibration = alarm.optInt("vibration", 0) == 1;
+        boolean sound = alarm.optInt("sound", 0) == 1;
+        String ringtone = alarm.optString("ringtone", "mochi_bell");
+        if (enabled && !vibration && !sound) {
+            toast("Pilih suara atau getaran sebelum mengaktifkan alarm.");
+            return;
+        }
+        if (enabled && sound && !alarmSoundSupported) {
+            toast("Modul audio belum siap.");
             return;
         }
         String body = "id=" + id
@@ -3055,7 +3062,9 @@ public class MainActivity extends Activity {
                 + "&hour=" + alarm.optInt("hour", 0)
                 + "&minute=" + alarm.optInt("minute", 0)
                 + "&days=" + alarm.optInt("days", 0)
-                + "&vibration=" + alarm.optInt("vibration", 0);
+                + "&vibration=" + (vibration ? 1 : 0)
+                + "&sound=" + (sound ? 1 : 0)
+                + "&ringtone=" + ringtone;
         if (alarm.optInt("days", 0) == 0) {
             body += "&year=" + alarm.optInt("year", 0)
                     + "&month=" + alarm.optInt("month", 0)
