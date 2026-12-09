@@ -67,6 +67,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.VideoView;
 import android.widget.Toast;
 
 import com.google.android.material.color.DynamicColors;
@@ -126,6 +127,10 @@ public class MainActivity extends Activity {
     private ScrollView mainScroll;
     private MaterialButton soundButton;
     private IntroOverlay introOverlay;
+    private FrameLayout introContainer;
+    private VideoView introVideo;
+    private boolean introWasPlaying = false;
+    private boolean introDismissed = false;
 
     private EditText hostInput;
     private EditText destinationInput;
@@ -294,7 +299,6 @@ public class MainActivity extends Activity {
         buildUi();
         showMode("expression");
         showIntro();
-        rootLayout.postDelayed(() -> promptPetNameIfNeeded(false), 3150L);
     }
 
     private String getPetName() {
@@ -508,16 +512,129 @@ public class MainActivity extends Activity {
 
     private void showIntro() {
         if (rootLayout == null) return;
-        introOverlay = new IntroOverlay(this);
-        rootLayout.addView(introOverlay, new FrameLayout.LayoutParams(
+
+        boolean introAlreadySeen = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("intro_video_seen", false);
+        if (introAlreadySeen) {
+            rootLayout.post(() -> promptPetNameIfNeeded(false));
+            return;
+        }
+
+        introDismissed = false;
+        introContainer = new FrameLayout(this);
+        introContainer.setBackgroundColor(Color.BLACK);
+        introContainer.setFocusable(true);
+        introContainer.setFocusableInTouchMode(true);
+        introContainer.setContentDescription("Video perkenalan Mochi Robot");
+
+        introVideo = new VideoView(this);
+        introVideo.setBackgroundColor(Color.BLACK);
+        introVideo.setContentDescription(
+                "Intro Mochi Robot: animasi robot di bawah bulan lalu memperkenalkan aplikasi.");
+        introContainer.addView(introVideo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        introOverlay.bringToFront();
-        introOverlay.postDelayed(() -> {
-            if (rootLayout != null && introOverlay != null) {
-                rootLayout.removeView(introOverlay);
-                introOverlay = null;
-            }
-        }, 2850L);
+
+        MaterialButton skip = button("Lewati  ›", false);
+        skip.setTextSize(12);
+        skip.setAllCaps(false);
+        skip.setMinHeight(dp(42));
+        skip.setContentDescription("Lewati video intro");
+        FrameLayout.LayoutParams skipLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP | Gravity.END);
+        skipLp.topMargin = dp(14);
+        skipLp.rightMargin = dp(14);
+        introContainer.addView(skip, skipLp);
+        skip.setOnClickListener(v -> finishIntroVideo(true));
+
+        rootLayout.addView(introContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        introContainer.bringToFront();
+
+        introVideo.setOnPreparedListener(player -> {
+            player.setLooping(false);
+            float volume = sfxEnabled ? 0.85f : 0.0f;
+            player.setVolume(volume, volume);
+            if (introVideo != null && !introDismissed) introVideo.start();
+        });
+        introVideo.setOnCompletionListener(player -> finishIntroVideo(true));
+        introVideo.setOnErrorListener((player, what, extra) -> {
+            showIntroFallback();
+            return true;
+        });
+
+        try {
+            Uri introUri = Uri.parse("android.resource://" + getPackageName()
+                    + "/" + R.raw.mochi_intro);
+            introVideo.setVideoURI(introUri);
+        } catch (RuntimeException error) {
+            showIntroFallback();
+        }
+    }
+
+    private void showIntroFallback() {
+        if (introDismissed || introContainer == null) return;
+        if (introVideo != null) {
+            try {
+                introVideo.stopPlayback();
+            } catch (RuntimeException ignored) { }
+            introVideo = null;
+        }
+        introContainer.removeAllViews();
+        introOverlay = new IntroOverlay(this);
+        introContainer.addView(introOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        introContainer.postDelayed(() -> finishIntroVideo(false), 2850L);
+    }
+
+    private void finishIntroVideo(boolean markSeen) {
+        if (introDismissed) return;
+        introDismissed = true;
+        introWasPlaying = false;
+
+        if (introVideo != null) {
+            try {
+                introVideo.setOnPreparedListener(null);
+                introVideo.setOnCompletionListener(null);
+                introVideo.setOnErrorListener(null);
+                introVideo.stopPlayback();
+            } catch (RuntimeException ignored) { }
+            introVideo = null;
+        }
+        if (rootLayout != null && introContainer != null) {
+            rootLayout.removeView(introContainer);
+        }
+        introContainer = null;
+        introOverlay = null;
+
+        if (markSeen) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("intro_video_seen", true).apply();
+        }
+        mainHandler.postDelayed(() -> promptPetNameIfNeeded(false), 180L);
+    }
+
+    @Override
+    protected void onPause() {
+        if (introVideo != null) {
+            try {
+                if (introVideo.isPlaying()) {
+                    introVideo.pause();
+                    introWasPlaying = true;
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (introVideo != null && introWasPlaying && !introDismissed) {
+            introWasPlaying = false;
+            try {
+                introVideo.start();
+            } catch (RuntimeException ignored) { }
+        }
     }
 
     private void buildUi() {
