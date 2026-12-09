@@ -102,3 +102,8 @@ Firmware branch pengembangan menambahkan DS3231 dengan 8 slot alarm mingguan/sek
 Deep Sleep manual dan otomatis memakai RTC/tombol wake di GPIO3. Auto sleep dapat diatur 0 atau 5–60 menit dan ditahan ketika charger terdeteksi pada GPIO21. Lihat [FIRMWARE_API.md](docs/FIRMWARE_API.md) dan [MOCHI_V2_WIRING.md](docs/MOCHI_V2_WIRING.md).
 
 **Batas verifikasi:** CI membangun kode, tetapi pengujian audio, kapasitas LittleFS, arus, charger detection, wake RTC, dan wake tombol harus dilakukan pada unit ESP32-C3 SuperMini dan rangkaian fisik yang sebenarnya.
+
+
+## Intro video aplikasi
+
+Intro pertama kali memakai video Mochi yang diberikan pengguna, dengan tombol **Lewati** dan audio mengikuti pengaturan efek suara. File MP4 teroptimasi harus ditambahkan ke `android/app/src/main/res/raw/mochi_intro.mp4`. Bila asset belum tersedia, aplikasi tetap berjalan memakai animasi intro lama. Detail file dan pengujian ada di [docs/INTRO_VIDEO.md](docs/INTRO_VIDEO.md).
