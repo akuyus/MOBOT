@@ -10,7 +10,7 @@ PENTING: Ada tiga profil firmware berbeda di repository. Pilih satu profil yang 
 2. Pastikan nama pin pada board benar-benar GPIO/IO yang tertulis, bukan nomor urut fisik.
 3. Siapkan multimeter untuk cek kontinuitas dan tegangan.
 4. Semua modul yang berbagi rangkaian harus memiliki GND bersama dengan ESP32-C3.
-5. Jangan pernah memasukkan 5V ke GPIO ESP32-C3 atau pin 3V3.
+5. Jangan pernah memasukkan 5V ke GPIO ESP32-C3 atau pin 3V3. Datasheet ESP32-C3 mencantumkan 3,6V sebagai batas maksimum absolut pin input; itu batas kerusakan, bukan target tegangan kerja. Gunakan level logika 3,3V.
 6. Gunakan catu daya terpisah yang sesuai rating untuk speaker amplifier dan motor. Jangan mengambil arus motor/speaker dari pin 3V3 board.
 7. Periksa datasheet/bentuk modul yang kamu miliki. Tegangan VIN tiap breakout bisa berbeda.
 
@@ -80,6 +80,8 @@ MAX98357A:
 - GND → GND bersama.
 - BCLK → GPIO5; LRC/WS → GPIO6; DIN → GPIO7.
 - Speaker dipasang hanya di antara OUT+ dan OUT− amplifier.
+- IC MAX98357A sendiri menerima VDD 2,5–5,5V; rating VIN breakout bisa berbeda, jadi ikuti spesifikasi modul yang dipakai.
+- Bypass supply di dekat amplifier dengan kapasitor 10µF dan 0,1µF paralel antara VIN/VDD dan GND. Jika kapasitor tersebut sudah terpasang di breakout, jangan menambahkannya lagi tanpa memeriksa skematik.
 - Jangan menghubungkan OUT− ke GND. Keluaran speaker MAX98357A bersifat BTL.
 - Profil v2.3 tidak menetapkan GPIO motor getar atau GPIO charger-sense.
 
@@ -132,7 +134,9 @@ Audio MAX98357A:
 - VIN → catu amplifier sesuai spesifikasi breakout (misalnya 5V jika modul mengizinkan).
 - GND → GND bersama.
 - BCLK → GPIO6; LRC/WS → GPIO7; DIN → GPIO10.
-- Speaker hanya di antara OUT+ dan OUT−. Jangan sambungkan salah satu output speaker ke GND.
+- IC MAX98357A sendiri menerima VDD 2,5–5,5V; rating VIN breakout bisa berbeda, jadi ikuti spesifikasi modul yang dipakai.
+- Bypass supply di dekat amplifier dengan kapasitor 10µF dan 0,1µF paralel antara VIN/VDD dan GND. Jika kapasitor tersebut sudah terpasang di breakout, jangan menambahkannya lagi tanpa memeriksa skematik.
+- Speaker hanya di antara OUT+ dan OUT−. Jangan sambungkan salah satu output speaker ke GND; output bersifat BTL.
 - Jangan memberi daya amplifier dari GPIO. Periksa pin SD/EN pada breakout; firmware tidak menetapkan GPIO kontrol SD/EN khusus.
 
 Charger sense — hanya pembaca status, bukan pengendali charger:
