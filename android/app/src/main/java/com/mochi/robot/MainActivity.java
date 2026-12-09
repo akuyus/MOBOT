@@ -32,6 +32,9 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.provider.OpenableColumns;
 import android.util.Xml;
+import android.util.Base64;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.SystemClock;
@@ -90,12 +93,19 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
-    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4;
+    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4, NAV_ASSEMBLY = 5;
+    private static final int REQ_EXPORT_FIRMWARE = 5111;
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
@@ -126,6 +136,9 @@ public class MainActivity extends Activity {
     private IntroOverlay introOverlay;
 
     private EditText hostInput;
+    private EditText homeSsidInput;
+    private EditText homePasswordInput;
+    private EditText cloudCodeInput;
     private EditText destinationInput;
     private TextView statusText;
     private TextView robotText;
@@ -237,6 +250,15 @@ public class MainActivity extends Activity {
                     : new ModePalette(0xFFFFF8EF,0xFFFFFFFF,0xFFEADBC8,0xFF75624D,0xFF2B2118,
                         0xFF94602D,0xFFFFFFFF,0xFFF4E7D6,0xFFF9F1E7,0xFF8A7865,
                         0xFFF8E2BC,0xFFF8E2BC,0xFFFFF8EF,0xFF94602D,0xFFF8E2BC);
+        }
+        if ("assembly".equals(mode)) {
+            return dark
+                    ? new ModePalette(0xFF171F25,0xFF222F37,0xFF3C505A,0xFFB9C9CE,0xFFE4EFF1,
+                        0xFF9BD7E1,0xFF12343B,0xFF293B43,0xFF2C414A,0xFF66808A,
+                        0xFF244B55,0xFF244B55,0xFF171F25,0xFF9BD7E1,0xFF244B55)
+                    : new ModePalette(0xFFF1F8F8,0xFFFFFFFF,0xFFD8E8E8,0xFF526A6B,0xFF172B2B,
+                        0xFF287F83,0xFFFFFFFF,0xFFE0F0EF,0xFFEAF4F3,0xFF718A89,
+                        0xFFC9E9E7,0xFFC9E9E7,0xFFF1F8F8,0xFF287F83,0xFFC9E9E7);
         }
         return dark
                 ? new ModePalette(0xFF211620,0xFF2E202D,0xFF594052,0xFFD7C1D0,0xFFF1E1EC,
@@ -589,6 +611,8 @@ public class MainActivity extends Activity {
                 .setIcon(android.R.drawable.ic_menu_mapmode);
         menu.add(Menu.NONE, NAV_HISTORY, 3, "Riwayat")
                 .setIcon(android.R.drawable.ic_menu_recent_history);
+        menu.add(Menu.NONE, NAV_ASSEMBLY, 4, "Rakit")
+                .setIcon(android.R.drawable.ic_menu_manage);
         applyNavigationTheme();
         bottomNavigation.setOnItemSelectedListener(item -> {
             if (internalNavSelection) return true;
@@ -596,6 +620,7 @@ public class MainActivity extends Activity {
             else if (item.getItemId() == NAV_MAPS) showMode("navigation");
             else if (item.getItemId() == NAV_GPX) showMode("gpx");
             else if (item.getItemId() == NAV_HISTORY) showMode("history");
+            else if (item.getItemId() == NAV_ASSEMBLY) showMode("assembly");
             return true;
         });
         bottomNavigation.setSelectedItemId(NAV_HOME);
@@ -742,6 +767,11 @@ public class MainActivity extends Activity {
             subtitle = "Perjalanan tersimpan rapi di arsip lokalmu.";
             glyph = "◷";
             eyebrow = "WARM ARCHIVE";
+        } else if ("assembly".equals(mode)) {
+            title = "Bangun Mochi sendiri";
+            subtitle = "Wiring, firmware, dan checklist perakitan dalam satu tempat.";
+            glyph = "⌁";
+            eyebrow = "MOCHI WORKSHOP";
         } else {
             title = "Ekspresi Mochi";
             subtitle = "Pilih mood dan lihat robot kecilmu bereaksi.";
@@ -797,7 +827,8 @@ public class MainActivity extends Activity {
 
         int destinationId = "navigation".equals(mode) ? NAV_MAPS
                 : "gpx".equals(mode) ? NAV_GPX
-                : "history".equals(mode) ? NAV_HISTORY : NAV_HOME;
+                : "history".equals(mode) ? NAV_HISTORY
+                : "assembly".equals(mode) ? NAV_ASSEMBLY : NAV_HOME;
         if (bottomNavigation != null && bottomNavigation.getSelectedItemId() != destinationId) {
             internalNavSelection = true;
             bottomNavigation.setSelectedItemId(destinationId);
@@ -810,6 +841,7 @@ public class MainActivity extends Activity {
             addModeHeader(mode);
             if ("navigation".equals(mode)) showNavigationMode();
             else if ("gpx".equals(mode)) showGpxMode();
+            else if ("assembly".equals(mode)) showAssemblyMode();
             else showHistoryMode();
         }
 
@@ -819,6 +851,7 @@ public class MainActivity extends Activity {
             if ("navigation".equals(mode)) playSfx(SFX_THEME_ROAD);
             else if ("gpx".equals(mode)) playSfx(SFX_THEME_NATURE);
             else if ("history".equals(mode)) playSfx(SFX_THEME_HISTORY);
+            else if ("assembly".equals(mode)) playSfx(SFX_SUCCESS);
             else playSfx(SFX_THEME_EXPRESSION);
         }
     }
@@ -1139,10 +1172,45 @@ public class MainActivity extends Activity {
         connectLp.topMargin = dp(4);
         connection.addView(connect, connectLp);
         connect.setOnClickListener(v -> testRobotConnection());
-        TextView wifiHint = text("Wi-Fi awal: mobo  ·  Kata sandi: 12121212",
+        TextView wifiHint = text("Hotspot pemulihan: mobo  ·  alamat 192.168.4.1",
                 10, activePalette.muted, false);
         wifiHint.setPadding(dp(1), dp(9), 0, 0);
         connection.addView(wifiHint);
+        connection.addView(sectionTitle("Sambungkan ke Wi-Fi rumah"));
+        connection.addView(text("Kredensial disimpan di Mochi dan tidak dikirim ke cloud.", 11, activePalette.muted, false));
+        TextInputLayout homeSsidField = inputField("", "Nama Wi-Fi rumah (SSID)");
+        homeSsidInput = homeSsidField.getEditText();
+        connection.addView(homeSsidField);
+        TextInputLayout homePasswordField = inputField("", "Kata sandi Wi-Fi rumah");
+        homePasswordInput = homePasswordField.getEditText();
+        if (homePasswordInput != null) homePasswordInput.setInputType(
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        connection.addView(homePasswordField);
+        MaterialButton saveHomeWifi = button("Simpan dan sambungkan", true);
+        LinearLayout.LayoutParams homeWifiLp = matchHeight(dp(48));
+        homeWifiLp.topMargin = dp(8);
+        connection.addView(saveHomeWifi, homeWifiLp);
+        saveHomeWifi.setOnClickListener(v -> saveHomeWifi());
+
+        connection.addView(sectionTitle("Aktifkan kontrol jarak jauh"));
+        connection.addView(text("Buat kode sekali pakai di dashboard Mochi Cloud, lalu masukkan di sini. Mochi harus sudah tersambung ke Wi-Fi rumah 2,4 GHz.", 11, activePalette.muted, false));
+        TextInputLayout cloudCodeField = inputField("", "Kode pairing Mochi Cloud");
+        cloudCodeInput = cloudCodeField.getEditText();
+        if (cloudCodeInput != null) {
+            cloudCodeInput.setSingleLine(true);
+            cloudCodeInput.setFilters(new android.text.InputFilter[]{
+                    new android.text.InputFilter.LengthFilter(8),
+                    (source, start, end, dest, dstart, dend) ->
+                            source.toString().toUpperCase(Locale.ROOT)
+            });
+        }
+        connection.addView(cloudCodeField);
+        MaterialButton pairCloud = button("Hubungkan ke Mochi Cloud", true);
+        LinearLayout.LayoutParams pairCloudLp = matchHeight(dp(48));
+        pairCloudLp.topMargin = dp(8);
+        connection.addView(pairCloud, pairCloudLp);
+        pairCloud.setOnClickListener(v -> pairCloud());
+
         deviceSummary = text("Informasi robot akan muncul setelah koneksi berhasil.",
                 11, activePalette.muted, false);
         deviceSummary.setPadding(dp(1), dp(8), 0, 0);
@@ -1883,6 +1951,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_FIRMWARE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                String source = getFirmware();
+                if (source == null || source.trim().isEmpty()) throw new IOException("Firmware kosong.");
+                try (java.io.OutputStream output = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    if (output == null) throw new IOException("Lokasi penyimpanan tidak dapat dibuka.");
+                    output.write(source.getBytes(StandardCharsets.UTF_8));
+                }
+                toast("MochiRobot_v2.ino berhasil disimpan.");
+            } catch (Exception e) {
+                toast("Gagal menyimpan firmware: " + e.getMessage());
+            }
+            return;
+        }
         if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
             Uri uri = data.getData();
@@ -2175,6 +2257,144 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    private void showAssemblyMode() {
+        LinearLayout intro = card();
+        intro.addView(sectionTitle("Rakit Mochi · ESP32-C3"));
+        intro.addView(text("Panduan offline untuk merakit satu ESP32-C3 SuperMini dengan satu OLED SSD1306 128 × 64. Ikuti urutan pemeriksaan sebelum menyambungkan daya.",
+                13, activePalette.muted, false));
+        intro.addView(text("Paket firmware: MochiRobot_v2.ino · Wi-Fi 2,4 GHz · OLED I²C",
+                11, activePalette.accent, true));
+        modeContainer.addView(intro);
+
+        LinearLayout parts = card();
+        parts.addView(sectionTitle("Komponen yang digunakan"));
+        addWire(parts, "Board utama", "ESP32-C3 SuperMini");
+        addWire(parts, "Layar", "OLED SSD1306 128 × 64 I²C");
+        addWire(parts, "Kabel", "4 jumper sesuai panjang");
+        addWire(parts, "Daya saat flashing", "USB data yang baik");
+        parts.addView(text("Jangan menambahkan modul 12 V atau speaker/amplifier ke wiring ini. Pin ekspansi lain belum ditetapkan pada firmware ini.",
+                12, activePalette.muted, false));
+        modeContainer.addView(parts);
+
+        LinearLayout wiring = card();
+        wiring.addView(sectionTitle("Diagram wiring OLED"));
+        addWire(wiring, "OLED VCC", "ESP32-C3 3V3");
+        addWire(wiring, "OLED GND", "ESP32-C3 GND");
+        addWire(wiring, "OLED SDA", "ESP32-C3 GPIO 0");
+        addWire(wiring, "OLED SCL", "ESP32-C3 GPIO 1");
+        wiring.addView(text("Alamat I²C yang dicoba firmware: 0x3C dan 0x3D. Pastikan label pada board dan modul sesuai sebelum menyolder.",
+                12, activePalette.muted, false));
+        modeContainer.addView(wiring);
+
+        LinearLayout powerPath = card();
+        powerPath.addView(sectionTitle("Catu daya baterai · BQ24074 Power-Path"));
+        powerPath.addView(text("Panduan tahap awal untuk rencana baterai tunggal Li-ion/LiPo 3,7 V 1200 mAh dengan USB-C. Modul charger belum dipilih atau diperiksa secara fisik, jadi bagian ini adalah diagram konsep—BUKAN instruksi menyambungkan kabel.", 13, activePalette.muted, false));
+        addWire(powerPath, "USB-C 5 V", "Masuk ke input USB-C modul BQ24074 yang memang mendukung USB-C");
+        addWire(powerPath, "BAT / BATT", "Ke terminal baterai sesuai label dan skema modul");
+        addWire(powerPath, "OUT / SYS", "Ke input regulator 3,3 V; bukan langsung ke pin 3V3 ESP32");
+        addWire(powerPath, "Regulator 3,3 V", "Ke rel daya ESP32-C3 dan OLED setelah kapasitas arus diverifikasi");
+        powerPath.addView(text("Mengapa perlu regulator? Keluaran SYS/OUT BQ24074 dapat mencapai sekitar 4,4 V saat USB terpasang. ESP32-C3 dan OLED pada rancangan ini menggunakan rel 3,3 V.", 12, activePalette.accent, true));
+        powerPath.addView(text("JANGAN sambungkan baterai atau OUT/SYS langsung ke pin 3V3. Jangan gunakan TP4056 biasa sebagai pengganti power-path. Jangan melepas proteksi baterai. Jangan menebak pin BAT, OUT, GND, TS, atau jumper arus berdasarkan posisi fisik.", 12, CORAL, true));
+        powerPath.addView(text("Sebelum wiring final: cocokkan foto sisi atas dan bawah modul, label terminal, skema produsen, pengaturan arus pengisian, rangkaian TS/NTC, serta kabel baterai berproteksi. Uji tegangan dengan multimeter sebelum ESP32 dipasang.", 12, activePalette.muted, false));
+        modeContainer.addView(powerPath);
+
+        LinearLayout safety = card();
+        safety.addView(sectionTitle("Pemeriksaan perakitan"));
+        String[] checks = {
+                "USB dilepas sebelum memasang atau melepas kabel",
+                "VCC OLED menuju 3V3, bukan 5V",
+                "GND OLED dan ESP32 tersambung bersama",
+                "SDA menuju GPIO0 dan SCL menuju GPIO1",
+                "Tidak ada kabel terkelupas atau hubungan pendek",
+                "Kabel USB data tersambung saat proses flashing"
+        };
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (int i = 0; i < checks.length; i++) {
+            final int index = i;
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setText(checks[i]);
+            check.setTextColor(activePalette.text);
+            check.setTextSize(13);
+            check.setMinHeight(dp(44));
+            check.setButtonTintList(android.content.res.ColorStateList.valueOf(activePalette.accent));
+            check.setChecked(prefs.getBoolean("assembly_check_" + i, false));
+            check.setOnCheckedChangeListener((button, checked) ->
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean("assembly_check_" + index, checked).apply());
+            safety.addView(check);
+        }
+        modeContainer.addView(safety);
+
+        LinearLayout flash = card();
+        flash.addView(sectionTitle("Flash firmware dengan Arduino IDE"));
+        flash.addView(text("1. Instal Arduino IDE dan board package esp32:esp32.\n2. Instal Adafruit GFX Library dan Adafruit SSD1306.\n3. Unduh MochiRobot_v2.ino dari tombol di bawah.\n4. Buka file, pilih board ESP32C3 Dev Module dan port USB yang benar.\n5. Compile/Upload, lalu buka Serial Monitor bila perlu.",
+                13, activePalette.muted, false));
+        flash.addView(text("Gunakan firmware dari menu ini agar cocok dengan kode aplikasi dan API yang sedang dipakai. Jangan mengunggah sketch lama dari arsip v1.",
+                12, activePalette.accent, true));
+        MaterialButton export = button("Unduh firmware .ino", true);
+        LinearLayout.LayoutParams exportLp = matchHeight(dp(50));
+        exportLp.topMargin = dp(12);
+        flash.addView(export, exportLp);
+        export.setOnClickListener(v -> exportFirmwareSketch());
+        MaterialButton copyGuide = button("Salin wiring dan langkah", false);
+        LinearLayout.LayoutParams guideLp = matchHeight(dp(48));
+        guideLp.topMargin = dp(8);
+        flash.addView(copyGuide, guideLp);
+        copyGuide.setOnClickListener(v -> {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(ClipData.newPlainText("MOCHI_WIRING.md",
+                    "ESP32-C3 SuperMini + OLED SSD1306 128x64 I2C\nOLED VCC -> 3V3\nOLED GND -> GND\nOLED SDA -> GPIO0\nOLED SCL -> GPIO1\n\nFlash: Arduino IDE, board ESP32C3 Dev Module, libraries Adafruit GFX dan Adafruit SSD1306."));
+            toast("Panduan perakitan disalin.");
+        });
+        modeContainer.addView(flash);
+
+        LinearLayout code = card();
+        code.addView(sectionTitle("Pratinjau kode .ino"));
+        code.addView(text("Kode sumber lengkap disertakan sebagai aset aplikasi. Kamu dapat melihat atau menyalinnya tanpa internet.",
+                12, activePalette.muted, false));
+        MaterialButton preview = button("Tampilkan kode sumber", false);
+        code.addView(preview, matchHeight(dp(48)));
+        TextView codeView = text("", 10, activePalette.text, false);
+        codeView.setTypeface(Typeface.MONOSPACE);
+        codeView.setTextIsSelectable(true);
+        codeView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        codeView.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 16));
+        codeView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
+        previewLp.topMargin = dp(10);
+        code.addView(codeView, previewLp);
+        preview.setOnClickListener(v -> {
+            if (codeView.getVisibility() == View.VISIBLE) {
+                codeView.setVisibility(View.GONE);
+                preview.setText("Tampilkan kode sumber");
+                return;
+            }
+            String source = getFirmware();
+            if (source == null) {
+                toast("Firmware .ino tidak ditemukan.");
+                return;
+            }
+            codeView.setText(source);
+            codeView.setVisibility(View.VISIBLE);
+            preview.setText("Sembunyikan kode");
+        });
+        modeContainer.addView(code);
+    }
+
+    private void exportFirmwareSketch() {
+        String source = getFirmware();
+        if (source == null || source.trim().isEmpty()) {
+            toast("Firmware .ino tidak tersedia.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, "MochiRobot_v2.ino");
+        startActivityForResult(intent, REQ_EXPORT_FIRMWARE);
+    }
+
     private void showGuide() {
         showingGuide = true;
         if (oledWebView != null) {
@@ -2384,7 +2604,9 @@ public class MainActivity extends Activity {
                 + "• Mood virtual, kebutuhan, perawatan, dan jurnal aktivitas\\n"
                 + "• Timer istirahat sederhana\\n"
                 + "• Dashboard status firmware, Wi-Fi, ekspresi, dan kebutuhan\\n"
-                + "• Google Maps, impor GPX, pelacakan GPS, dan riwayat perjalanan\\n\\n"
+                + "• Google Maps, impor GPX, pelacakan GPS, dan riwayat perjalanan\\n"
+                + "• Wi-Fi rumah dan kontrol jarak jauh opsional via Mochi Cloud\\n"
+                + "• Menu Rakit: wiring, checklist, langkah flashing, dan ekspor firmware .ino\\n\\n"
                 + "Perangkat\\nESP32-C3 SuperMini · OLED SSD1306 128×64 I²C\\n"
                 + "SDA GPIO0 · SCL GPIO1 · VCC 3V3\\n\\n"
                 + "Favorit dan jurnal tersimpan di ponsel. Lapar, haus, dan capek adalah simulasi virtual. Timer hanya berjalan selama aplikasi aktif.";
@@ -2410,6 +2632,227 @@ public class MainActivity extends Activity {
         return host.isEmpty() ? "192.168.4.1" : host;
     }
 
+    private void saveHomeWifi() {
+        String ssid = homeSsidInput == null ? "" : homeSsidInput.getText().toString().trim();
+        String password = homePasswordInput == null ? "" : homePasswordInput.getText().toString();
+        if (ssid.isEmpty() || password.length() < 8 || password.length() > 63) {
+            toast("Masukkan SSID dan kata sandi Wi-Fi rumah (8–63 karakter).");
+            return;
+        }
+        String host = saveRobotHost();
+        hideKeyboard();
+        setStatus("Menyimpan Wi-Fi rumah ke Mochi…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+                connection = (HttpURLConnection) network.openConnection(new URL("http://" + host + "/api/wifi/home"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(5000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+                String payload = "ssid=" + java.net.URLEncoder.encode(ssid, "UTF-8")
+                        + "&sandi=" + java.net.URLEncoder.encode(password, "UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.getBytes(StandardCharsets.UTF_8));
+                }
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                runOnUiThread(() -> {
+                    if (homePasswordInput != null) homePasswordInput.setText("");
+                    setStatus("Kredensial tersimpan. Mochi sedang bergabung ke Wi-Fi rumah; hotspot pemulihan tetap tersedia.");
+                    toast("Wi-Fi rumah tersimpan di Mochi.");
+                });
+            } catch (Exception e) {
+                setStatus("Gagal menyimpan Wi-Fi rumah: " + e.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private static final String CLOUD_API_BASE =
+            "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
+    private static final String CLOUD_KEY_ALIAS = "MochiBuddyCloudToken";
+
+    private SecretKey getCloudEncryptionKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (!keyStore.containsAlias(CLOUD_KEY_ALIAS)) {
+            KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(CLOUD_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .setUserAuthenticationRequired(false)
+                    .build());
+            generator.generateKey();
+        }
+        return (SecretKey) keyStore.getKey(CLOUD_KEY_ALIAS, null);
+    }
+
+    private String encryptCloudValue(String value) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, getCloudEncryptionKey());
+        byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        ByteBuffer buffer = ByteBuffer.allocate(cipher.getIV().length + encrypted.length);
+        buffer.put(cipher.getIV());
+        buffer.put(encrypted);
+        return Base64.encodeToString(buffer.array(), Base64.NO_WRAP);
+    }
+
+    private String loadCloudCredential(String key) {
+        try {
+            String encoded = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getString(key, "");
+            if (encoded.isEmpty()) return "";
+            byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            byte[] iv = new byte[12];
+            buffer.get(iv);
+            byte[] encrypted = new byte[buffer.remaining()];
+            buffer.get(encrypted);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getCloudEncryptionKey(),
+                    new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private void storeCloudCredentials(String token, String deviceId) throws Exception {
+        String encryptedToken = encryptCloudValue(token);
+        String encryptedDevice = encryptCloudValue(deviceId);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("cloud_token_enc", encryptedToken)
+                .putString("cloud_device_id_enc", encryptedDevice)
+                .apply();
+    }
+
+    private void pairCloud() {
+        String code = cloudCodeInput == null ? "" :
+                cloudCodeInput.getText().toString().trim().toUpperCase(Locale.ROOT);
+        if (!code.matches("[A-HJ-NP-Z2-9]{8}")) {
+            toast("Masukkan kode pairing 8 karakter dari dashboard Mochi Cloud.");
+            return;
+        }
+        String host = saveRobotHost();
+        hideKeyboard();
+        setStatus("Memasangkan Mochi ke cloud…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException("Sambungkan HP ke hotspot Mochi atau jaringan lokal robot.");
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/cloud/pair"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(12000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+                String payload = "code=" + java.net.URLEncoder.encode(code, "UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.getBytes(StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) throw new IOException("Pairing ditolak (HTTP " + status + "). Pastikan Wi-Fi rumah Mochi aktif.");
+                StringBuilder response = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+                JSONObject json = new JSONObject(response.toString());
+                if (!json.optBoolean("ok", false)) throw new IOException("Respons pairing tidak valid.");
+                storeCloudCredentials(json.getString("token"), json.getString("deviceId"));
+                runOnUiThread(() -> {
+                    if (cloudCodeInput != null) cloudCodeInput.setText("");
+                    setStatus("Mochi berhasil dipasangkan. Kontrol jarak jauh siap saat robot online.");
+                    toast("Mochi Cloud berhasil dihubungkan.");
+                });
+            } catch (Exception e) {
+                setStatus("Pairing cloud gagal: " + e.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private boolean sendCloudCommand(String path, String body) throws Exception {
+        String token = loadCloudCredential("cloud_token_enc");
+        String deviceId = loadCloudCredential("cloud_device_id_enc");
+        if (token.isEmpty() || deviceId.isEmpty()) return false;
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(CLOUD_API_BASE + "/api/device/command/" + deviceId);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(4500);
+            connection.setReadTimeout(4500);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            JSONObject payload = new JSONObject();
+            payload.put("route", path);
+            payload.put("body", body);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Cloud HTTP " + status);
+            return true;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private JSONObject fetchCloudStatus() throws Exception {
+        String token = loadCloudCredential("cloud_token_enc");
+        String deviceId = loadCloudCredential("cloud_device_id_enc");
+        if (token.isEmpty() || deviceId.isEmpty()) throw new IOException("Mochi belum dipasangkan ke cloud.");
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(CLOUD_API_BASE + "/api/device/status/" + deviceId);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(4500);
+            connection.setReadTimeout(4500);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Cloud HTTP " + status);
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+            return new JSONObject(response.toString()).optJSONObject("device");
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void showCloudRobotStatus(JSONObject cloud) {
+        if (cloud == null) return;
+        boolean online = cloud.optBoolean("online", false);
+        long lastSeen = cloud.optLong("lastSeen", 0L);
+        String seen = lastSeen > 0
+                ? new SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(new Date(lastSeen))
+                : "belum pernah online";
+        runOnUiThread(() -> {
+            robotText.setText(online ? "Terhubung • Mochi melalui Cloud" : "Mochi Cloud • robot belum online");
+            if (deviceSummary != null) deviceSummary.setText("Terakhir terlihat: " + seen);
+            networkHint.setText("Jalur cloud aktif. Perintah dapat dikirim dari luar jaringan rumah.");
+            setStatus(online ? "Koneksi cloud ke Mochi berhasil." : "Cloud terhubung, menunggu Mochi online.");
+        });
+    }
+
     private void testRobotConnection() {
         String host = saveRobotHost();
         hideKeyboard();
@@ -2419,6 +2862,13 @@ public class MainActivity extends Activity {
             try {
                 Network network = findWifiNetworkForHost(host);
                 if (network == null) {
+                    try {
+                        JSONObject cloud = fetchCloudStatus();
+                        if (cloud != null) {
+                            showCloudRobotStatus(cloud);
+                            return;
+                        }
+                    } catch (Exception ignored) { }
                     String details = describeWifiNetworks();
                     runOnUiThread(() -> {
                         robotText.setText("Belum terhubung ke jaringan Mochi");
@@ -2451,6 +2901,13 @@ public class MainActivity extends Activity {
                     setStatus("Koneksi ke Mochi berhasil.");
                 });
             } catch (Exception e) {
+                try {
+                    JSONObject cloud = fetchCloudStatus();
+                    if (cloud != null) {
+                        showCloudRobotStatus(cloud);
+                        return;
+                    }
+                } catch (Exception ignored) { }
                 String details = describeWifiNetworks();
                 runOnUiThread(() -> {
                     robotText.setText("Koneksi gagal");
@@ -2526,7 +2983,7 @@ public class MainActivity extends Activity {
                 + "<p style='padding:12px 14px;background:#f1ebf7;border-radius:16px'>Alamat Wi-Fi ponsel: <b>"
                 + details + "</b></p><ol style='padding-left:22px'>"
                 + "<li>Buka pengaturan Wi-Fi Android.</li><li>Sambungkan ke jaringan <b>mobo</b>.</li>"
-                + "<li>Gunakan kata sandi awal <b>12121212</b>.</li>"
+                + "<li>Gunakan kata sandi hotspot yang telah diatur pada robot.</li>"
                 + "<li>Pilih tetap terhubung meskipun jaringan tidak memiliki internet.</li>"
                 + "<li>Kembali ke aplikasi lalu uji koneksi lagi.</li></ol>"
                 + "<p style='padding:12px 14px;background:#eadff7;border-radius:16px;color:#381e72'>Alamat robot: <b>192.168.4.1</b></p>"
@@ -2553,8 +3010,19 @@ public class MainActivity extends Activity {
                 }
                 int code = connection.getResponseCode();
                 if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-            } catch (Exception e) {
-                setStatus("Perintah ke Mochi gagal: " + e.getMessage());
+                return;
+            } catch (Exception localError) {
+                if (connection != null) connection.disconnect();
+                try {
+                    if (sendCloudCommand(path, body)) {
+                        setStatus("Perintah dikirim melalui Mochi Cloud.");
+                        return;
+                    }
+                } catch (Exception cloudError) {
+                    setStatus("Perintah lokal dan cloud gagal: " + cloudError.getMessage());
+                    return;
+                }
+                setStatus("Perintah ke Mochi gagal: " + localError.getMessage());
             } finally {
                 if (connection != null) connection.disconnect();
             }
