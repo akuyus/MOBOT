@@ -35,16 +35,9 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
-## Wiring OLED
+## Wiring lengkap di aplikasi
 
-| OLED SSD1306 | ESP32-C3 SuperMini |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | GPIO0 |
-| SCL | GPIO1 |
-
-Periksa tegangan dan label pin sebelum menyolder.
+Buka **Profil → Panduan perangkat** pada Mochi Buddy untuk langkah wiring lengkap, checklist sebelum power-on, dan profil pin dasar, firmware v2.3, serta v2.4. Semua profil berbagi OLED I²C GPIO0/GPIO1, tetapi pin touch, RTC, audio, motor, dan charger-sense berbeda. **Jangan mencampur pin map antarversi firmware.** File sumber panduan tersedia di [MOCHI_WIRING.md](android/app/src/main/assets/MOCHI_WIRING.md).
 
 ## Mood dan kebutuhan
 
