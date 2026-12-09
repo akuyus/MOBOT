@@ -563,8 +563,14 @@ public class MainActivity extends Activity {
         });
 
         try {
+            int introResource = getResources().getIdentifier(
+                    "mochi_intro", "raw", getPackageName());
+            if (introResource == 0) {
+                showIntroFallback();
+                return;
+            }
             Uri introUri = Uri.parse("android.resource://" + getPackageName()
-                    + "/" + R.raw.mochi_intro);
+                    + "/" + introResource);
             introVideo.setVideoURI(introUri);
         } catch (RuntimeException error) {
             showIntroFallback();
