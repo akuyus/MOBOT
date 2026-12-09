@@ -76,7 +76,9 @@ check("care API, four buttons, and needs-card switch", 'server.on("/api/rawat", 
 check("care controls disabled when feature is OFF", "['beriMakan','beriMinum','temani','istirahatkan'].forEach" in fw and 'if (!cfg.petAktif) { galatJson(409' in fw)
 check("AOD hint in the web panel", 'data-nol="AOD selalu aktif"' in fw)
 check("firmware is packaged byte-for-byte", (assets / "MochiRobot_v2.ino").read_text(encoding="utf-8") == fw)
-check("wiring guide contains OLED pins and no TFT pin map", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1")) and "GPIO4" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
+wiring_guide = (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8")
+check("full wiring guide documents the base, v2.3 and v2.4 pin profiles", all(k in wiring_guide for k in ("GPIO0", "GPIO1", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO10", "GPIO21", "MAX98357A", "82kΩ", "100kΩ")))
+check("wiring guide warns against mixing the conflicting firmware pin maps", "JANGAN menggabungkan" in wiring_guide and "tidak boleh dicampur" in wiring_guide)
 
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
 balanced(main, "MainActivity"); check("MainActivity delimiters balanced", True)
@@ -131,6 +133,7 @@ check("Wi-Fi subnet is validated before connection", "new IpPrefix(address.getAd
 check("WebView binds to local Wi-Fi network", "bindProcessToNetwork(network)" in main)
 check("firmware is packaged inside app", (assets / "MochiRobot_v2.ino").exists())
 check("wiring guide is packaged inside app", (assets / "MOCHI_WIRING.md").exists())
+check("full wiring guide is displayed inside the Android guide screen", 'readAsset("MOCHI_WIRING.md")' in main and "Langkah wiring lengkap" in main and "wiringBody.setTextIsSelectable(true)" in main)
 check("avatar and hero use the animated Mochi mascot", "new AvatarView(this)" in main and "new MochiMascotView(this)" in main)
 check("launcher app icon configured", 'android:icon="@drawable/ic_launcher"' in manifest.read_text(encoding="utf-8"))
 check("Mochi Buddy launcher profile and app title", 'android:label="Mochi Buddy"' in manifest.read_text(encoding="utf-8") and 'text("Mochi Buddy"' in main)
@@ -148,6 +151,8 @@ check("recent expressions are persisted and replayable", '"recent_expressions"' 
 check("local activity journal is capped and clearable", '"companion_journal"' in main and "while (entries.size() > 12)" in main and "Hapus jurnal" in main)
 check("local rest timer supports 5 10 and 15 minutes", "int[] options = {5, 10, 15}" in main and "startRestTimer(int minutes)" in main and "stopRestTimer()" in main)
 check("app version updated to 3.2.0", "versionCode 14" in gradle and "versionName '3.2.0'" in gradle)
+check("README version matches Android app metadata", "v3.2.0" in (ROOT / "README.md").read_text(encoding="utf-8") and "Versi aplikasi: **3.2.0**" in (ROOT / "README.md").read_text(encoding="utf-8"))
+check("Android 11 emulator enables software CPU emulation on runners without KVM", "ANDROID_I_WANT_MY_TCG: 'yes'" in workflow and "emulator-boot-timeout: 900" in workflow)
 check("README documents Mochi Buddy profile and local extras", "Mochi Buddy" in (ROOT / "README.md").read_text(encoding="utf-8") and "Jurnal Mochi" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 check("Material 3 dependency and Android 11 minimum SDK remain compatible", "com.google.android.material:material:1.13.0" in gradle and "minSdk 24" in gradle)
@@ -158,6 +163,10 @@ check("all destinations use the shared Material You color scheme", all(x in main
 check("legacy illustrated mode banner is no longer mounted", "modeContainer.addView(new ModeThemeView" not in main and "private void addModeHeader(String mode)" in main)
 check("embedded ESP32 dashboard uses Material You color and shape tokens", "--md-primary:#6750A4" in fw and "--md-primary:#D0BCFF" in fw and "var(--md-surface)" in fw and "var(--radius-xl)" in fw and "prefers-reduced-motion" in fw)
 check("dashboard retains all firmware control bindings after visual refresh", all(x in fw for x in ('data-k="pet"','id="beriMakan"','id="beriMinum"','id="temani"','id="istirahatkan"','id="grid"','id="preset"','id="simpanwifi"','id="reset"')))
+check("Deep Sleep duration is persisted and restricted to 60 seconds through 60 minutes", "deepSleepDetik" in fw and "klemInt(cfg.deepSleepDetik, 60, 3600)" in fw and 'prefs.getUShort("dsm"' in fw and 'prefs.putUShort("dsm"' in fw)
+check("Deep Sleep endpoint, timer wake-up and UI action are connected", '#include <esp_sleep.h>' in fw and 'server.on("/api/deep-sleep", HTTP_POST, hDeepSleep);' in fw and "esp_sleep_enable_timer_wakeup" in fw and "esp_deep_sleep_start();" in fw and 'id="deepSleep"' in fw)
+check("Deep Sleep panel warns that GPIO9 BOOT cannot wake ESP32-C3", 'GPIO9 bukan sumber wake-up Deep Sleep' in fw and 'data-k="dsm"' in fw and "60 detik" in fw and "60 menit" in fw)
+check("Bypass Charging remains locked OFF without claiming hardware control", "Bypass Charging" in fw and "OFF · NONAKTIF" in fw and "tidak mengubah rangkaian pengisian fisik" in fw)
 
 check("wallpaper dynamic color is gated to Android 12 and newer", "Build.VERSION.SDK_INT < Build.VERSION_CODES.S" in main and "paletteForModeFallback(mode)" in main)
 check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)

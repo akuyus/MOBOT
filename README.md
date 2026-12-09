@@ -1,4 +1,4 @@
-# Mochi Buddy — Robot Companion (MOBOT) v3.0.0
+# Mochi Buddy — Robot Companion (MOBOT) v3.2.0
 
 **Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
@@ -23,7 +23,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **3.0.0**  
+Versi aplikasi: **3.2.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
@@ -35,16 +35,9 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
-## Wiring OLED
+## Wiring lengkap di aplikasi
 
-| OLED SSD1306 | ESP32-C3 SuperMini |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | GPIO0 |
-| SCL | GPIO1 |
-
-Periksa tegangan dan label pin sebelum menyolder.
+Buka **Profil → Panduan perangkat** pada Mochi Buddy untuk langkah wiring lengkap, checklist sebelum power-on, dan profil pin dasar, firmware v2.3, serta v2.4. Semua profil berbagi OLED I²C GPIO0/GPIO1, tetapi pin touch, RTC, audio, motor, dan charger-sense berbeda. **Jangan mencampur pin map antarversi firmware.** File sumber panduan tersedia di [MOCHI_WIRING.md](android/app/src/main/assets/MOCHI_WIRING.md).
 
 ## Mood dan kebutuhan
 
@@ -58,6 +51,14 @@ Periksa tegangan dan label pin sebelum menyolder.
 ## AOD
 
 Pada panel Layar dan Tidur, setel **Layar mati setelah tidur** ke 0 agar OLED selalu menyala. Saat tidur, OLED tetap diredupkan.
+
+## Deep Sleep dan Bypass Charging
+
+Panel robot menyediakan pilihan durasi Deep Sleep 60 detik hingga 60 menit. Tombol **Sleep sekarang** meminta konfirmasi dua kali, mematikan Wi-Fi serta OLED, lalu memakai timer ESP32-C3 untuk menyalakan ulang robot setelah durasi yang dipilih. Pengaturan durasi disimpan di NVS.
+
+Selama Deep Sleep, koneksi Wi-Fi dan kontrol aplikasi terputus. Pada board yang ada, tombol BOOT memakai GPIO9 dan OLED memakai GPIO0/GPIO1; ESP32-C3 hanya mendukung sumber wake-up GPIO Deep Sleep pada GPIO0–GPIO5. Karena tidak mengubah wiring, firmware menggunakan timer sebagai sumber wake-up. Untuk bangun lebih cepat, reset atau sambungkan ulang daya.
+
+**Bypass Charging tetap OFF dan dikunci.** Firmware tidak memiliki kendali terhadap IC charger atau jalur bypass pada rangkaian fisik, sehingga label ini hanya menandai fitur software yang tidak diaktifkan dan bukan sakelar listrik charger.
 
 ## Maps via GPX
 

@@ -35,6 +35,7 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_sleep.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -77,6 +78,7 @@ struct Pengaturan {
   uint16_t ngantukDetik   = 120;   // diam sekian detik -> ngantuk (0 = tidak pernah tidur)
   uint16_t tidurDetik     = 180;   // diam sekian detik -> tidur
   uint16_t layarMatiDetik = 0;     // tidur sekian detik -> layar mati (0 = tidak pernah)
+  uint16_t deepSleepDetik = 300;    // durasi deep sleep sebelum timer membangunkan ESP32-C3 (60..3600 detik)
   bool     putarLayar     = false; // true kalau OLED terpasang terbalik
   bool     wifiAwal       = true;  // WiFi menyala saat robot dihidupkan
   uint8_t  wifiMenit      = 10;    // WiFi mati otomatis setelah ditinggal sekian menit (0 = tidak pernah)
@@ -1230,6 +1232,7 @@ void rapikanPengaturan() {                            // pastikan semua nilai be
   cfg.tidurDetik   = klemInt(cfg.tidurDetik, 10, 7200);
   if (cfg.ngantukDetik && cfg.tidurDetik <= cfg.ngantukDetik) cfg.tidurDetik = cfg.ngantukDetik + 30;
   cfg.layarMatiDetik = klemInt(cfg.layarMatiDetik, 0, 7200);
+  cfg.deepSleepDetik = klemInt(cfg.deepSleepDetik, 60, 3600);
   cfg.wifiMenit    = klemInt(cfg.wifiMenit, 0, 240);
   const uint64_t maskValid = (1ULL << JUMLAH_EFEK) - 1ULL;
   cfg.maskIdle &= maskValid;
@@ -1245,6 +1248,7 @@ void muatPengaturan() {
   cfg.ngantukDetik   = prefs.getUShort("ngt", cfg.ngantukDetik);
   cfg.tidurDetik     = prefs.getUShort("tdr", cfg.tidurDetik);
   cfg.layarMatiDetik = prefs.getUShort("lym", cfg.layarMatiDetik);
+  cfg.deepSleepDetik = prefs.getUShort("dsm", cfg.deepSleepDetik);
   cfg.putarLayar     = prefs.getBool("put", cfg.putarLayar);
   cfg.wifiAwal       = prefs.getBool("wfa", cfg.wifiAwal);
   cfg.wifiMenit      = prefs.getUChar("wfm", cfg.wifiMenit);
@@ -1271,6 +1275,7 @@ void muatPengaturan() {
 void simpanPengaturan() {
   prefs.putUChar("kec", cfg.kecerahan);  prefs.putUChar("akt", cfg.aktivitas);  prefs.putUChar("kdp", cfg.frekKedip);
   prefs.putUShort("ngt", cfg.ngantukDetik); prefs.putUShort("tdr", cfg.tidurDetik); prefs.putUShort("lym", cfg.layarMatiDetik);
+  prefs.putUShort("dsm", cfg.deepSleepDetik);
   prefs.putBool("put", cfg.putarLayar);  prefs.putBool("wfa", cfg.wifiAwal);  prefs.putUChar("wfm", cfg.wifiMenit);
   prefs.putBool("led", cfg.ledWifi);     prefs.putBool("pet", cfg.petAktif);
   prefs.putULong64("id64", cfg.maskIdle);
@@ -1331,8 +1336,8 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.2-oled-gpx";
-uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
+const char VERSI[] = "2.3-oled-gpx-deepsleep";
+uint8_t  aksiTunda = 0;                               // 1 WiFi off, 2 WiFi restart, 3 reset, 4 Deep Sleep
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
 struct Buf {                                          // penulis teks ke buffer tetap (tanpa String)
@@ -1403,8 +1408,8 @@ void hDaftarEfek() {                                  // katalog efek untuk tomb
 
 void kirimPengaturan() {
   char b[480]; Buf j(b, sizeof b);
-  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
-      cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik,
+  j.f("{\"kec\":%d,\"akt\":%d,\"kdp\":%d,\"ngt\":%d,\"tdr\":%d,\"lym\":%d,\"dsm\":%d,\"put\":%d,\"wfa\":%d,\"wfm\":%d,\"led\":%d,\"pet\":%d,\"idl\":\"%llu\",\"ssid\":\"",
+      cfg.kecerahan, cfg.aktivitas, cfg.frekKedip, cfg.ngantukDetik, cfg.tidurDetik, cfg.layarMatiDetik, cfg.deepSleepDetik,
       cfg.putarLayar ? 1 : 0, cfg.wifiAwal ? 1 : 0, cfg.wifiMenit, cfg.ledWifi ? 1 : 0,
       cfg.petAktif ? 1 : 0, (unsigned long long)cfg.maskIdle);
   j.aman(cfg.ssid); j.f("\",\"sandi\":\""); j.aman(cfg.sandi); j.f("\"}");
@@ -1432,6 +1437,7 @@ void hSetPengaturan() {                               // terima sebagian atau se
   if (ambilInt("ngt", v)) cfg.ngantukDetik = klemInt(v, 0, 7200);
   if (ambilInt("tdr", v)) cfg.tidurDetik = klemInt(v, 10, 7200);
   if (ambilInt("lym", v)) cfg.layarMatiDetik = klemInt(v, 0, 7200);
+  if (ambilInt("dsm", v)) cfg.deepSleepDetik = klemInt(v, 60, 3600);
   if (ambilInt("put", v)) cfg.putarLayar = (v != 0);
   if (ambilInt("wfa", v)) cfg.wifiAwal = (v != 0);
   if (ambilInt("wfm", v)) cfg.wifiMenit = klemInt(v, 0, 240);
@@ -1552,6 +1558,13 @@ void hWifi() {                                        // dijalankan 0,7 dtk kemu
   kirimJson("{\"ok\":true}");
 }
 
+void hDeepSleep() {
+  sentuhWifi();
+  if (server.arg("confirm") != "yes") { galatJson(400, "konfirmasi"); return; }
+  aksiTunda = 4; tAksiTunda = kini + 850;               // beri waktu agar JSON terkirim ke HP
+  kirimJson("{\"ok\":true}");
+}
+
 void hReset() {
   sentuhWifi();
   if (!(server.arg("a") == "ya")) { galatJson(400, "konfirmasi"); return; }
@@ -1578,6 +1591,7 @@ void siapkanRute() {
   server.on("/api/gpx", HTTP_POST, hGpx);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
+  server.on("/api/deep-sleep", HTTP_POST, hDeepSleep);
   server.onNotFound(hTidakAda);
 }
 
@@ -1623,6 +1637,36 @@ void resetPabrik() {
   ESP.restart();
 }
 
+void mulaiDeepSleep() {
+  // Simpan perubahan terakhir sebelum seluruh radio dan CPU dimatikan.
+  if (cfgKotor) simpanPengaturan();
+  if (kebutuhanKotor) simpanKebutuhan();
+
+  Serial.printf("Deep Sleep selama %u detik. Timer akan membangunkan Mochi.\n",
+                (unsigned)cfg.deepSleepDetik);
+
+  // Lepaskan AP dan server sebelum tidur; koneksi aplikasi memang terputus.
+  if (wifiAktif) {
+    server.stop();
+    MDNS.end();
+    WiFi.softAPdisconnect(true);
+    wifiAktif = false;
+  }
+  WiFi.mode(WIFI_OFF);
+  ledWifiTerapkan();
+
+  // Matikan OLED agar modul layar tidak terus menyala selama Deep Sleep.
+  oled.clearDisplay();
+  oled.display();
+  delay(80);
+  oled.ssd1306_command(SSD1306_DISPLAYOFF);
+  Wire.end();
+
+  esp_sleep_enable_timer_wakeup((uint64_t)cfg.deepSleepDetik * 1000000ULL);
+  delay(20);
+  esp_deep_sleep_start();
+}
+
 void loopWifi(uint32_t now) {
   if (wifiAktif) {
     server.handleClient();
@@ -1635,6 +1679,7 @@ void loopWifi(uint32_t now) {
     if (a == 1) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
     else if (a == 2) { wifiMati(); wifiNyala(now); tampilNotif(N_WIFI_ON, 6000); }
     else if (a == 3) resetPabrik();
+    else if (a == 4) mulaiDeepSleep();
   }
 }
 
@@ -1959,6 +2004,27 @@ summary{font-weight:650;font-size:14px;padding:10px 0;color:var(--md-on-surface)
 </section>
 
 <section class="k">
+  <h2>Deep Sleep & pengisian daya</h2>
+  <label>Bangun otomatis setelah
+    <select data-k="dsm">
+      <option value="60">60 detik</option>
+      <option value="120">2 menit</option>
+      <option value="300">5 menit</option>
+      <option value="600">10 menit</option>
+      <option value="900">15 menit</option>
+      <option value="1200">20 menit</option>
+      <option value="1800">30 menit</option>
+      <option value="2700">45 menit</option>
+      <option value="3600">60 menit</option>
+    </select>
+  </label>
+  <div class="baris"><button class="btn" id="deepSleep">🌙 Sleep sekarang</button></div>
+  <p class="kecil">Ketuk tombol dua kali untuk konfirmasi. Wi-Fi dan OLED akan mati; Mochi menyala kembali otomatis setelah durasi pilihan. Saat Deep Sleep, aplikasi tidak dapat mengontrol robot. Untuk bangun lebih cepat, gunakan reset atau sambungkan daya. Tombol BOOT GPIO9 bukan sumber wake-up Deep Sleep pada board ini.</p>
+  <div class="sw" style="margin-top:16px"><span>Bypass Charging</span><span class="chip">OFF · NONAKTIF</span></div>
+  <p class="kecil">Bypass Charging dikunci nonaktif. Firmware ini tidak memiliki jalur kendali IC charger, jadi status OFF di sini tidak mengubah rangkaian pengisian fisik.</p>
+</section>
+
+<section class="k">
   <h2>WiFi dan daya</h2>
   <label>WiFi mati otomatis setelah ditinggal
     <select data-k="wfm"><option value="0">Tidak pernah</option><option value="5">5 menit</option><option value="10">10 menit</option><option value="20">20 menit</option><option value="30">30 menit</option><option value="60">1 jam</option></select></label>
@@ -2132,6 +2198,10 @@ PRESET.forEach(p=>{const b=document.createElement('button');b.className='pil';b.
 $('#acak').onclick=()=>aksi('acak','Efek acak 🎲');
 $('#bangun').onclick=()=>aksi('bangun','Bangun!');
 $('#tidur').onclick=()=>aksi('tidur','Zzz…');
+konfirm($('#deepSleep'),async()=>{
+  try{await api('/api/deep-sleep',{confirm:'yes'});toast('Mochi masuk Deep Sleep…')}
+  catch(_){toast('Perintah Deep Sleep gagal dikirim')}
+});
 $('#beriMakan').onclick=()=>rawat('makan','Mochi sudah diberi makan 🍙');
 $('#beriMinum').onclick=()=>rawat('minum','Mochi sudah diberi minum 💧');
 $('#temani').onclick=()=>rawat('temani','Mochi senang diajak bermain 🎮');

@@ -44,15 +44,33 @@ jobs:
           retention-days: 14
       - name: Run Android 11 (API 30) emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners lack KVM; explicitly allow QEMU TCG software emulation.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 30
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          emulator-boot-timeout: 600
-          disable-animations: true
-          script: cd android && gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
+          emulator-boot-timeout: 900
+          # Avoid animation-setting shell calls on slow QEMU TCG runners.
+          disable-animations: false
+          script: |
+            echo "Recovering ADB and waiting for Android 11 services..."
+            adb kill-server || true
+            adb start-server
+            adb wait-for-device
+            # TCG can report boot-complete before SystemServer finishes starting.
+            sleep 75
+            framework="$(adb shell 'echo API=$(getprop ro.build.version.sdk); service check package' 2>&1 || true)"
+            echo "$framework"
+            if ! echo "$framework" | grep -q "API=30" || ! echo "$framework" | grep -q "Service package: found"; then
+              echo "Android 11 framework is not ready; emulator smoke test cannot run."
+              exit 1
+            fi
+            cd android
+            gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
 
   firmware:
     name: Compile ESP32-C3 firmware
