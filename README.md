@@ -59,6 +59,14 @@ Periksa tegangan dan label pin sebelum menyolder.
 
 Pada panel Layar dan Tidur, setel **Layar mati setelah tidur** ke 0 agar OLED selalu menyala. Saat tidur, OLED tetap diredupkan.
 
+## Deep Sleep dan Bypass Charging
+
+Panel robot menyediakan pilihan durasi Deep Sleep 60 detik hingga 60 menit. Tombol **Sleep sekarang** meminta konfirmasi dua kali, mematikan Wi-Fi serta OLED, lalu memakai timer ESP32-C3 untuk menyalakan ulang robot setelah durasi yang dipilih. Pengaturan durasi disimpan di NVS.
+
+Selama Deep Sleep, koneksi Wi-Fi dan kontrol aplikasi terputus. Pada board yang ada, tombol BOOT memakai GPIO9 dan OLED memakai GPIO0/GPIO1; ESP32-C3 hanya mendukung sumber wake-up GPIO Deep Sleep pada GPIO0–GPIO5. Karena tidak mengubah wiring, firmware menggunakan timer sebagai sumber wake-up. Untuk bangun lebih cepat, reset atau sambungkan ulang daya.
+
+**Bypass Charging tetap OFF dan dikunci.** Firmware tidak memiliki kendali terhadap IC charger atau jalur bypass pada rangkaian fisik, sehingga label ini hanya menandai fitur software yang tidak diaktifkan dan bukan sakelar listrik charger.
+
 ## Maps via GPX
 
 Importer membaca `trkpt`, lalu `rtept`, dan menggunakan `wpt` sebagai fallback. Pratinjau GPX adalah garis rute offline tanpa peta jalan/ubin. GPS HP menentukan arah kompas dan jarak menuju titik rute berikutnya; ringkasannya dikirim ke OLED melalui API lokal.
