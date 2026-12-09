@@ -76,7 +76,9 @@ check("care API, four buttons, and needs-card switch", 'server.on("/api/rawat", 
 check("care controls disabled when feature is OFF", "['beriMakan','beriMinum','temani','istirahatkan'].forEach" in fw and 'if (!cfg.petAktif) { galatJson(409' in fw)
 check("AOD hint in the web panel", 'data-nol="AOD selalu aktif"' in fw)
 check("firmware is packaged byte-for-byte", (assets / "MochiRobot_v2.ino").read_text(encoding="utf-8") == fw)
-check("wiring guide contains OLED pins and no TFT pin map", all(k in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") for k in ("GPIO0","GPIO1")) and "GPIO4" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8") and "ST7735" not in (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8"))
+wiring_guide = (assets / "MOCHI_WIRING.md").read_text(encoding="utf-8")
+check("full wiring guide documents the base, v2.3 and v2.4 pin profiles", all(k in wiring_guide for k in ("GPIO0", "GPIO1", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO10", "GPIO21", "MAX98357A", "82kΩ", "100kΩ")))
+check("wiring guide warns against mixing the conflicting firmware pin maps", "JANGAN menggabungkan" in wiring_guide and "tidak boleh dicampur" in wiring_guide)
 
 balanced(fw, "firmware"); check("firmware delimiters balanced", True)
 balanced(main, "MainActivity"); check("MainActivity delimiters balanced", True)
@@ -131,6 +133,7 @@ check("Wi-Fi subnet is validated before connection", "new IpPrefix(address.getAd
 check("WebView binds to local Wi-Fi network", "bindProcessToNetwork(network)" in main)
 check("firmware is packaged inside app", (assets / "MochiRobot_v2.ino").exists())
 check("wiring guide is packaged inside app", (assets / "MOCHI_WIRING.md").exists())
+check("full wiring guide is displayed inside the Android guide screen", 'readAsset("MOCHI_WIRING.md")' in main and "Langkah wiring lengkap" in main and "wiringBody.setTextIsSelectable(true)" in main)
 check("avatar and hero use the animated Mochi mascot", "new AvatarView(this)" in main and "new MochiMascotView(this)" in main)
 check("launcher app icon configured", 'android:icon="@drawable/ic_launcher"' in manifest.read_text(encoding="utf-8"))
 check("Mochi Buddy launcher profile and app title", 'android:label="Mochi Buddy"' in manifest.read_text(encoding="utf-8") and 'text("Mochi Buddy"' in main)
