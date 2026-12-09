@@ -1,31 +1,31 @@
-# Build APK MOBOT 2.3 OLED + GPX
+# Build APK MOBOT 3.2.0 — Android + ESP32-C3
 
-Workflow `.github/workflows/build.yml` membangun APK Android dan mengompilasi firmware ESP32-C3 pada push ke `main` atau saat dijalankan manual.
+Workflow `.github/workflows/build.yml` menjalankan pemeriksaan kode, membangun APK Android, menguji kompatibilitas Android 11 (API 30), dan mengompilasi firmware ESP32-C3. Workflow berjalan pada pull request ke `main`, push ke `main`, atau saat dijalankan manual.
 
-## Tiga bagian utama
-1. **Ekspresi** — katalog wajah, mood, bar lapar/haus/capek, tombol makan/minum/bermain/istirahat, dan sakelar ON/OFF kebutuhan otomatis.
-2. **Google Maps** — membuka Google Maps eksternal di HP.
-3. **Maps via GPX** — memilih file GPX, pratinjau garis rute offline, GPS foreground, serta arah dan jarak ke titik selanjutnya yang dikirim ke OLED.
+## Empat bagian utama aplikasi
+1. **Ekspresi & Mochi Buddy** — galeri 40 ekspresi aktif, favorit, riwayat ekspresi, reaksi acak kontekstual, kebutuhan virtual, dan timer istirahat.
+2. **Google Maps** — membuka Google Maps eksternal; MOBOT dapat merekam riwayat perjalanan di foreground selama izin lokasi diberikan.
+3. **Maps via GPX** — impor file GPX, pratinjau garis rute offline, pelacakan saat aplikasi aktif, dan pengiriman arah/jarak ke titik berikutnya ke OLED.
+4. **Riwayat** — daftar perjalanan yang disimpan lokal di HP dan dibersihkan setelah masa retensi 30 hari.
 
-## Wiring
-OLED SSD1306 128×64: VCC→3V3, GND→GND, SDA→GPIO0, SCL→GPIO1. TFT tidak dipakai.
+## Wiring OLED
+OLED SSD1306 128×64: VCC→3V3, GND→GND, SDA→GPIO0, SCL→GPIO1. TFT tidak digunakan.
 
-## Sistem kebutuhan
-Lapar naik +1 setiap 2 menit, haus +1 setiap 90 detik, capek naik saat terjaga dan turun saat tidur. Setelah 3 menit tanpa interaksi, Mochi menampilkan ekspresi marah. Sakelar ON/OFF menghentikan atau melanjutkan perubahan otomatis.
+## Deep Sleep dan pengisian daya
+Durasi Deep Sleep dapat dipilih dari 60 detik sampai 60 menit. Saat perintah Sleep dikonfirmasi, ESP32-C3 mematikan Wi-Fi dan layar OLED, lalu timer membangunkan chip kembali. Selama tidur, aplikasi tidak dapat mengontrol robot. Tombol BOOT GPIO9 tidak menjadi sumber wake-up pada konfigurasi pin ini; reset atau sambungkan ulang daya untuk membangunkan lebih cepat.
 
-## Maps GPX
-Importer membaca `trkpt`, `rtept`, lalu `wpt` bila tidak ada track/route. Pratinjau adalah garis rute offline, bukan peta jalan. GPS diperbarui ketika aplikasi berada di depan; saat aplikasi berada di latar belakang atau layar terkunci, pelacakan dijeda dan dilanjutkan ketika aplikasi dibuka kembali. Izin lokasi diminta ketika mulai mengikuti GPX.
+**Bypass Charging tetap OFF dan dikunci.** Firmware tidak mempunyai sambungan kendali IC charger, sehingga label OFF di aplikasi tidak memutus atau mengubah jalur pengisian fisik.
 
-## Deep Sleep
+## Build dan pengujian
+- Pemeriksaan statis proyek melalui `python3 tests_static.py`.
+- Build APK debug melalui `:app:assembleDebug`.
+- Uji instrumentation di emulator Android 11 / API 30.
+- Kompilasi firmware untuk ESP32-C3.
 
-Panel dashboard menyediakan durasi tidur 60 detik–60 menit dan tombol **Sleep sekarang**. ESP32-C3 akan memutus Wi-Fi/OLED, lalu bangun kembali melalui timer. Saat tidur, HP tidak dapat mengontrol robot. Tombol BOOT GPIO9 tidak dapat membangunkan chip dari Deep Sleep; gunakan reset/daya untuk bangun lebih cepat.
+Build CI tidak menggantikan uji hardware. Setelah pemasangan, uji koneksi Wi-Fi, OLED, tombol, Deep Sleep/timer wake, GPX/GPS, dan Google Maps pada HP serta robot sebenarnya.
 
-**Bypass Charging** tetap OFF dan dikunci di panel. Firmware tidak mempunyai koneksi kendali IC charger, sehingga panel tidak mengubah jalur pengisian fisik.
-
-## Unduh APK
+## Mengunduh APK
 1. Buka https://github.com/akuyus/MOBOT/actions
-2. Pilih run **Build MOBOT** terbaru.
-3. Pastikan job Android dan ESP32-C3 sukses.
-4. Unduh artifact **MOBOT-debug-apk** (ZIP), ekstrak, dan pasang `app-debug.apk` di Android.
-
-Build CI belum menguji perangkat fisik. Uji OLED, GPX/GPS, dan navigasi eksternal pada HP serta robot sebenarnya.
+2. Pilih run **Build MOBOT** yang sukses.
+3. Buka artifact **MOBOT-debug-apk** dan unduh ZIP.
+4. Ekstrak ZIP, lalu pasang `app-debug.apk` di Android.
