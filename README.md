@@ -1,4 +1,4 @@
-# Mochi Buddy — Robot Companion (MOBOT) v3.0.0
+# Mochi Buddy — Robot Companion (MOBOT) v3.2.0
 
 **Mochi Buddy** adalah aplikasi pendamping untuk robot Mochi berbasis ESP32-C3. Aplikasi Android ini menggabungkan katalog ekspresi OLED, perawatan mood virtual, dashboard koneksi, dan navigasi GPX dalam satu tempat.
 
@@ -23,7 +23,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **3.0.0**  
+Versi aplikasi: **3.2.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.
