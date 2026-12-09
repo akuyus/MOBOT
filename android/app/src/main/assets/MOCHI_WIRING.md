@@ -1,7 +1,7 @@
 PANDUAN WIRING LENGKAP — MOCHI BUDDY / MOBOT
 Board target: ESP32-C3 SuperMini
 Display: 1 × OLED SSD1306 128×64, I²C
-PENTING: Ada tiga profil firmware berbeda di repository. Pilih satu profil yang sama dengan firmware yang di-flash. JANGAN menggabungkan pin Profile 2.3 dengan Profile 2.4.
+PENTING: Ada tiga profil firmware berbeda di repository. Pilih satu profil yang sama dengan firmware yang di-flash. JANGAN menggabungkan pin Profile 2.3 dengan Profile 2.4. PERHATIAN: Pin profile 2.3 dan 2.4 tidak boleh dicampur.
 
 0. SEBELUM MULAI
 1. Lepaskan USB dan baterai. Jangan memasang kabel ketika board masih bertegangan.
