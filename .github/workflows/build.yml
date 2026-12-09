@@ -54,7 +54,8 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           emulator-boot-timeout: 900
-          disable-animations: true
+          # Avoid extra ADB settings calls; QEMU TCG can drop the pipe after slow boot.
+          disable-animations: false
           script: cd android && gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
 
   firmware:
