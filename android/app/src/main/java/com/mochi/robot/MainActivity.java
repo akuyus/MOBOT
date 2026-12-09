@@ -2299,6 +2299,28 @@ public class MainActivity extends Activity {
                 13, activePalette.muted, false));
         modeContainer.addView(caution);
 
+        LinearLayout wiringDetails = card();
+        wiringDetails.addView(sectionTitle("Langkah wiring lengkap"));
+        wiringDetails.addView(text(
+                "Pilih profil yang sama dengan firmware yang dipasang. Pin Profile 2.3 dan 2.4 berbeda dan tidak boleh dicampur.",
+                13, activePalette.muted, false));
+        String wiringGuide;
+        try {
+            wiringGuide = readAsset("MOCHI_WIRING.md");
+        } catch (IOException e) {
+            wiringGuide = "Panduan wiring tidak dapat dibaca. Buka ulang aplikasi atau salin file panduan dari paket.";
+        }
+        TextView wiringBody = text(wiringGuide, 13, activePalette.text, false);
+        wiringBody.setLineSpacing(dp(4), 1.0f);
+        wiringBody.setTextIsSelectable(true);
+        wiringBody.setPadding(dp(14), dp(14), dp(14), dp(14));
+        wiringBody.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 18));
+        LinearLayout.LayoutParams wiringBodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wiringBodyLp.topMargin = dp(12);
+        wiringDetails.addView(wiringBody, wiringBodyLp);
+        modeContainer.addView(wiringDetails);
+
         LinearLayout code = card();
         code.addView(sectionTitle("Firmware lengkap"));
         code.addView(text("Kode firmware yang sama dengan paket build MOBOT tersedia di dalam aplikasi.",
