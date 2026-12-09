@@ -67,6 +67,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.VideoView;
 import android.widget.Toast;
 
 import com.google.android.material.color.DynamicColors;
@@ -95,10 +96,12 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
-    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4;
+    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4, NAV_PAIRING = 5;
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
+    private static final int REQ_RINGTONE_FILE = 5104;
+    private static final long MAX_RINGTONE_BYTES = 420L * 1024L;
     private static final long MAX_GPX_BYTES = 10L * 1024L * 1024L;
     private static final int BG = 0xFF0C0E13;
     private static final int CARD = 0xFF191E28;
@@ -124,6 +127,10 @@ public class MainActivity extends Activity {
     private ScrollView mainScroll;
     private MaterialButton soundButton;
     private IntroOverlay introOverlay;
+    private FrameLayout introContainer;
+    private VideoView introVideo;
+    private boolean introWasPlaying = false;
+    private boolean introDismissed = false;
 
     private EditText hostInput;
     private EditText destinationInput;
@@ -156,6 +163,22 @@ public class MainActivity extends Activity {
     private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
+    private LinearLayout alarmListContainer;
+    private TextView alarmClockStatus;
+    private MaterialButton alarmAddButton;
+    private boolean alarmRequestPending = false;
+    private LinearLayout ringtoneListContainer;
+    private MaterialButton ringtoneUploadButton;
+    private boolean alarmSoundSupported = false;
+    private boolean ringtoneStorageAvailable = false;
+    private org.json.JSONArray ringtoneCatalog = new org.json.JSONArray();
+    private android.widget.SeekBar alarmVolumeSeek;
+    private TextView alarmVolumeValue;
+    private android.widget.SeekBar deepSleepSeek;
+    private TextView deepSleepSummary;
+    private MaterialButton manualSleepButton;
+    private boolean chargerConnected = false;
+    private final boolean[] alarmSlotConfigured = new boolean[8];
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -274,9 +297,10 @@ public class MainActivity extends Activity {
         lightMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("light_mode", false);
         activePalette = paletteForMode("expression");
         buildUi();
-        showMode("expression");
+        boolean pairingSeen = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("pairing_setup_seen", false);
+        showMode(pairingSeen ? "expression" : "pairing");
         showIntro();
-        rootLayout.postDelayed(() -> promptPetNameIfNeeded(false), 3150L);
     }
 
     private String getPetName() {
@@ -490,16 +514,111 @@ public class MainActivity extends Activity {
 
     private void showIntro() {
         if (rootLayout == null) return;
-        introOverlay = new IntroOverlay(this);
-        rootLayout.addView(introOverlay, new FrameLayout.LayoutParams(
+
+        boolean introAlreadySeen = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("intro_video_seen", false);
+        if (introAlreadySeen) {
+            rootLayout.post(() -> promptPetNameIfNeeded(false));
+            return;
+        }
+
+        introDismissed = false;
+        introContainer = new FrameLayout(this);
+        introContainer.setBackgroundColor(Color.BLACK);
+        introContainer.setFocusable(true);
+        introContainer.setFocusableInTouchMode(true);
+        introContainer.setContentDescription("Video perkenalan Mochi Robot");
+
+        introVideo = new VideoView(this);
+        introVideo.setBackgroundColor(Color.BLACK);
+        introVideo.setContentDescription(
+                "Intro Mochi Robot: animasi robot di bawah bulan lalu memperkenalkan aplikasi.");
+        introContainer.addView(introVideo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        introOverlay.bringToFront();
-        introOverlay.postDelayed(() -> {
-            if (rootLayout != null && introOverlay != null) {
-                rootLayout.removeView(introOverlay);
-                introOverlay = null;
+
+        MaterialButton skip = button("Lewati  ›", false);
+        skip.setTextSize(12);
+        skip.setAllCaps(false);
+        skip.setMinHeight(dp(42));
+        skip.setContentDescription("Lewati video intro");
+        FrameLayout.LayoutParams skipLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP | Gravity.END);
+        skipLp.topMargin = dp(14);
+        skipLp.rightMargin = dp(14);
+        introContainer.addView(skip, skipLp);
+        skip.setOnClickListener(v -> finishIntroVideo(true));
+
+        rootLayout.addView(introContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        introContainer.bringToFront();
+
+        introVideo.setOnPreparedListener(player -> {
+            player.setLooping(false);
+            float volume = sfxEnabled ? 0.85f : 0.0f;
+            player.setVolume(volume, volume);
+            if (introVideo != null && !introDismissed) introVideo.start();
+        });
+        introVideo.setOnCompletionListener(player -> finishIntroVideo(true));
+        introVideo.setOnErrorListener((player, what, extra) -> {
+            showIntroFallback();
+            return true;
+        });
+
+        try {
+            int introResource = getResources().getIdentifier(
+                    "mochi_intro", "raw", getPackageName());
+            if (introResource == 0) {
+                showIntroFallback();
+                return;
             }
-        }, 2850L);
+            Uri introUri = Uri.parse("android.resource://" + getPackageName()
+                    + "/" + introResource);
+            introVideo.setVideoURI(introUri);
+        } catch (RuntimeException error) {
+            showIntroFallback();
+        }
+    }
+
+    private void showIntroFallback() {
+        if (introDismissed || introContainer == null) return;
+        if (introVideo != null) {
+            try {
+                introVideo.stopPlayback();
+            } catch (RuntimeException ignored) { }
+            introVideo = null;
+        }
+        introContainer.removeAllViews();
+        introOverlay = new IntroOverlay(this);
+        introContainer.addView(introOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        introContainer.postDelayed(() -> finishIntroVideo(false), 2850L);
+    }
+
+    private void finishIntroVideo(boolean markSeen) {
+        if (introDismissed) return;
+        introDismissed = true;
+        introWasPlaying = false;
+
+        if (introVideo != null) {
+            try {
+                introVideo.setOnPreparedListener(null);
+                introVideo.setOnCompletionListener(null);
+                introVideo.setOnErrorListener(null);
+                introVideo.stopPlayback();
+            } catch (RuntimeException ignored) { }
+            introVideo = null;
+        }
+        if (rootLayout != null && introContainer != null) {
+            rootLayout.removeView(introContainer);
+        }
+        introContainer = null;
+        introOverlay = null;
+
+        if (markSeen) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("intro_video_seen", true).apply();
+        }
+        mainHandler.postDelayed(() -> promptPetNameIfNeeded(false), 180L);
     }
 
     private void buildUi() {
@@ -589,6 +708,8 @@ public class MainActivity extends Activity {
                 .setIcon(android.R.drawable.ic_menu_mapmode);
         menu.add(Menu.NONE, NAV_HISTORY, 3, "Riwayat")
                 .setIcon(android.R.drawable.ic_menu_recent_history);
+        menu.add(Menu.NONE, NAV_PAIRING, 4, "Pairing")
+                .setIcon(android.R.drawable.ic_menu_manage);
         applyNavigationTheme();
         bottomNavigation.setOnItemSelectedListener(item -> {
             if (internalNavSelection) return true;
@@ -596,6 +717,7 @@ public class MainActivity extends Activity {
             else if (item.getItemId() == NAV_MAPS) showMode("navigation");
             else if (item.getItemId() == NAV_GPX) showMode("gpx");
             else if (item.getItemId() == NAV_HISTORY) showMode("history");
+            else if (item.getItemId() == NAV_PAIRING) showMode("pairing");
             return true;
         });
         bottomNavigation.setSelectedItemId(NAV_HOME);
@@ -727,7 +849,12 @@ public class MainActivity extends Activity {
 
     private void addModeHeader(String mode) {
         String title, subtitle, glyph, eyebrow;
-        if ("navigation".equals(mode)) {
+        if ("pairing".equals(mode)) {
+            title = "Hubungkan Mochi";
+            subtitle = "Pasangkan robot ke ponsel melalui Wi-Fi lokal.";
+            glyph = "⌁";
+            eyebrow = "DEVICE PAIRING";
+        } else if ("navigation".equals(mode)) {
             title = "Jelajahi bersama Mochi";
             subtitle = "Cari tujuan, lalu lanjutkan perjalanan dengan Google Maps.";
             glyph = "⌖";
@@ -797,7 +924,8 @@ public class MainActivity extends Activity {
 
         int destinationId = "navigation".equals(mode) ? NAV_MAPS
                 : "gpx".equals(mode) ? NAV_GPX
-                : "history".equals(mode) ? NAV_HISTORY : NAV_HOME;
+                : "history".equals(mode) ? NAV_HISTORY
+                : "pairing".equals(mode) ? NAV_PAIRING : NAV_HOME;
         if (bottomNavigation != null && bottomNavigation.getSelectedItemId() != destinationId) {
             internalNavSelection = true;
             bottomNavigation.setSelectedItemId(destinationId);
@@ -808,7 +936,8 @@ public class MainActivity extends Activity {
             showOledMode();
         } else {
             addModeHeader(mode);
-            if ("navigation".equals(mode)) showNavigationMode();
+            if ("pairing".equals(mode)) showPairingMode();
+            else if ("navigation".equals(mode)) showNavigationMode();
             else if ("gpx".equals(mode)) showGpxMode();
             else showHistoryMode();
         }
@@ -824,6 +953,95 @@ public class MainActivity extends Activity {
     }
 
 
+
+
+    private void showPairingMode() {
+        LinearLayout guide = card();
+        guide.addView(sectionTitle("Pasangkan robot dengan Android"));
+        guide.addView(text("Sambungkan ponsel ke Wi-Fi Mochi, lalu verifikasi bahwa ESP32-C3 bisa dijangkau.",
+                13, activePalette.muted, false));
+
+        LinearLayout wifi = card();
+        wifi.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
+        wifi.addView(text("01  ·  Sambungkan ke Wi-Fi Mochi", 14, activePalette.text, true));
+        wifi.addView(text("Nyalakan robot, buka pengaturan Wi-Fi Android, lalu pilih jaringan mobo.",
+                12, activePalette.muted, false));
+        TextView credentials = text("Jaringan awal:  mobo\nKata sandi:  12121212",
+                13, activePalette.accent, true);
+        credentials.setPadding(0, dp(10), 0, dp(10));
+        wifi.addView(credentials);
+        MaterialButton openWifi = button("Buka pengaturan Wi-Fi", false);
+        wifi.addView(openWifi, matchHeight(dp(48)));
+        openWifi.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+            } catch (Exception error) {
+                toast("Pengaturan Wi-Fi tidak dapat dibuka.");
+            }
+        });
+        guide.addView(wifi);
+
+        LinearLayout verify = card();
+        verify.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
+        verify.addView(text("02  ·  Verifikasi perangkat", 14, activePalette.text, true));
+        verify.addView(text("Alamat bawaan Mochi adalah 192.168.4.1. Ubah hanya jika alamat robot sudah diganti.",
+                12, activePalette.muted, false));
+        TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString("robot_host", "192.168.4.1"), "Alamat IP robot");
+        hostInput = hostField.getEditText();
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hostLp.topMargin = dp(12);
+        verify.addView(hostField, hostLp);
+
+        robotText = text(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("robot_paired", false)
+                ? "Perangkat pernah dipasangkan" : "Belum terhubung", 13, activePalette.text, true);
+        robotText.setPadding(0, dp(10), 0, dp(3));
+        verify.addView(robotText);
+        networkHint = text("Pastikan ponsel tetap tersambung ke Wi-Fi mobo meskipun jaringan tidak memiliki internet.",
+                11, activePalette.muted, false);
+        verify.addView(networkHint);
+        deviceSummary = text("Pemeriksaan akan membaca identitas firmware melalui /api/info.",
+                11, activePalette.muted, false);
+        deviceSummary.setPadding(0, dp(6), 0, 0);
+        verify.addView(deviceSummary);
+
+        MaterialButton check = button("Periksa & pasangkan", true);
+        LinearLayout.LayoutParams checkLp = matchHeight(dp(50));
+        checkLp.topMargin = dp(12);
+        verify.addView(check, checkLp);
+        check.setOnClickListener(v -> testRobotConnection());
+        guide.addView(verify);
+
+        MaterialButton finish = button("Masuk ke MOBOT", true);
+        LinearLayout.LayoutParams finishLp = matchHeight(dp(50));
+        finishLp.topMargin = dp(12);
+        guide.addView(finish, finishLp);
+        finish.setOnClickListener(v -> finishPairing(false));
+
+        MaterialButton later = button("Nanti saja", false);
+        LinearLayout.LayoutParams laterLp = matchHeight(dp(46));
+        laterLp.topMargin = dp(6);
+        guide.addView(later, laterLp);
+        later.setOnClickListener(v -> finishPairing(true));
+
+        TextView note = text("Pairing dapat dibuka lagi dari tab Pairing kapan pun. Maps, GPX, dan riwayat tetap bisa dipakai tanpa robot.",
+                11, activePalette.muted, false);
+        note.setPadding(dp(4), dp(10), dp(4), 0);
+        guide.addView(note);
+        modeContainer.addView(guide);
+    }
+
+    private void finishPairing(boolean skipped) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("pairing_setup_seen", true)
+                .putBoolean("pairing_skipped", skipped)
+                .apply();
+        showMode("expression");
+        setStatus(skipped
+                ? "Pairing dilewati. Hubungkan robot nanti dari tab Pairing."
+                : "Selamat datang di MOBOT. Kamu dapat menghubungkan robot dari tab Pairing.");
+    }
 
     private void showNavigationMode() {
         LinearLayout destination = card();
@@ -1063,6 +1281,33 @@ public class MainActivity extends Activity {
 
 
 
+
+    private void addSpotifyCard() {
+        LinearLayout music = card();
+        music.addView(sectionTitle("Spotify & musik eksternal"));
+        music.addView(text("Putar musik dari ponsel atau earphone Bluetooth. Audio Spotify tetap diproses oleh aplikasi Spotify di Android, bukan oleh speaker I²S robot.",
+                12, activePalette.muted, false));
+        MaterialButton openSpotify = button("♫  Buka Spotify", true);
+        LinearLayout.LayoutParams openLp = matchHeight(dp(50));
+        openLp.topMargin = dp(12);
+        music.addView(openSpotify, openLp);
+        openSpotify.setOnClickListener(v -> {
+            try {
+                // Verified Android App Links open the Spotify app when installed,
+                // otherwise Android opens the Spotify web player in the browser.
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://open.spotify.com/")));
+            } catch (Exception error) {
+                toast("Spotify tidak dapat dibuka di perangkat ini.");
+            }
+        });
+        TextView limitation = text("Kontrol putar/jeda/lagu berikutnya dan reaksi headphone Mochi belum diaktifkan. Tahap itu memerlukan otorisasi Spotify App Remote dan event sentuh dari firmware.",
+                11, activePalette.muted, false);
+        limitation.setPadding(0, dp(9), 0, 0);
+        music.addView(limitation);
+        modeContainer.addView(music);
+    }
+
     private void showOledMode() {
         // Welcome hero with the animated Mochi mascot.
         LinearLayout hero = card();
@@ -1203,6 +1448,12 @@ public class MainActivity extends Activity {
 
         // Full expression catalog, favorites, recent actions, rest timer and journal.
         addExpressionCatalog();
+
+        // Native alarm controls use the existing firmware API; the embedded web panel stays unchanged.
+        addAlarmCard();
+
+        // Spotify launches on the phone; direct remote controls require the Spotify App Remote setup.
+        addSpotifyCard();
 
         // Keep the ESP32 OLED dashboard available below the main companion tools.
         LinearLayout panel = card();
@@ -1883,6 +2134,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_RINGTONE_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                uploadRingtoneFile(data.getData());
+            }
+            return;
+        }
         if (requestCode != REQ_GPX_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
             Uri uri = data.getData();
@@ -2159,6 +2416,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (introVideo != null && introWasPlaying && !introDismissed) {
+            introWasPlaying = false;
+            try {
+                introVideo.start();
+            } catch (RuntimeException ignored) { }
+        }
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
         android.content.SharedPreferences tripPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (tripPrefs.getBoolean("trip_recording", false)
@@ -2171,6 +2434,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (introVideo != null) {
+            try {
+                if (introVideo.isPlaying()) {
+                    introVideo.pause();
+                    introWasPlaying = true;
+                }
+            } catch (RuntimeException ignored) { }
+        }
         stopGpxLocationUpdates();
         super.onPause();
     }
@@ -2232,6 +2503,28 @@ public class MainActivity extends Activity {
         caution.addView(text("• Satukan GND ESP32 dan OLED.\\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\\n• Periksa pinout board dan urutan label OLED sebelum menyolder.\\n• Firmware mencoba alamat I²C 0x3C dan 0x3D.",
                 13, activePalette.muted, false));
         modeContainer.addView(caution);
+
+        LinearLayout wiringDetails = card();
+        wiringDetails.addView(sectionTitle("Langkah wiring lengkap"));
+        wiringDetails.addView(text(
+                "Pilih profil yang sama dengan firmware yang dipasang. Pin Profile 2.3 dan 2.4 berbeda dan tidak boleh dicampur.",
+                13, activePalette.muted, false));
+        String wiringGuide;
+        try {
+            wiringGuide = readAsset("MOCHI_WIRING.md");
+        } catch (IOException e) {
+            wiringGuide = "Panduan wiring tidak dapat dibaca. Buka ulang aplikasi atau salin file panduan dari paket.";
+        }
+        TextView wiringBody = text(wiringGuide, 13, activePalette.text, false);
+        wiringBody.setLineSpacing(dp(4), 1.0f);
+        wiringBody.setTextIsSelectable(true);
+        wiringBody.setPadding(dp(14), dp(14), dp(14), dp(14));
+        wiringBody.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 18));
+        LinearLayout.LayoutParams wiringBodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wiringBodyLp.topMargin = dp(12);
+        wiringDetails.addView(wiringBody, wiringBodyLp);
+        modeContainer.addView(wiringDetails);
 
         LinearLayout code = card();
         code.addView(sectionTitle("Firmware lengkap"));
@@ -2443,6 +2736,11 @@ public class MainActivity extends Activity {
                 String message = "Terhubung • firmware v" + json.optString("v", "?")
                         + " • " + json.optInt("klien", 0) + " HP";
                 String details = describeRobotDashboard(json);
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("robot_paired", true)
+                        .putBoolean("pairing_setup_seen", true)
+                        .putBoolean("pairing_skipped", false)
+                        .apply();
                 runOnUiThread(() -> {
                     robotText.setText(message);
                     if (deviceSummary != null) deviceSummary.setText(details);
@@ -2534,6 +2832,954 @@ public class MainActivity extends Activity {
     }
 
 
+
+    private void addAlarmCard() {
+        LinearLayout alarmCard = card();
+        alarmCard.addView(sectionTitle("Alarm Mochi"));
+        alarmCard.addView(text(
+                "Atur suara dan getaran secara terpisah. Jadwal disimpan pada RTC DS3231.",
+                12, activePalette.muted, false));
+
+        alarmClockStatus = text("Memeriksa RTC dan jadwal alarm…", 12,
+                activePalette.text, true);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(10);
+        alarmCard.addView(alarmClockStatus, statusLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton sync = button("Sinkronkan jam", false);
+        MaterialButton refresh = button("Muat ulang", false);
+        actions.addView(sync, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        refreshLp.leftMargin = dp(8);
+        actions.addView(refresh, refreshLp);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        alarmCard.addView(actions, actionsLp);
+
+        sync.setOnClickListener(v -> syncAlarmClock());
+        refresh.setOnClickListener(v -> refreshAlarmList());
+
+        alarmAddButton = button("＋  Tambah alarm", true);
+        alarmAddButton.setEnabled(false);
+        LinearLayout.LayoutParams addLp = matchHeight(dp(50));
+        addLp.topMargin = dp(9);
+        alarmCard.addView(alarmAddButton, addLp);
+        alarmAddButton.setOnClickListener(v -> {
+            if (alarmListContainer == null) return;
+            int freeId = findFreeAlarmSlot();
+            if (freeId < 0) {
+                toast("Semua 8 slot alarm sudah terpakai.");
+                return;
+            }
+            editAlarm(freeId, null);
+        });
+
+        alarmListContainer = new LinearLayout(this);
+        alarmListContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        listLp.topMargin = dp(12);
+        alarmCard.addView(alarmListContainer, listLp);
+
+        TextView libraryTitle = text("Perpustakaan ringtone", 13, activePalette.text, true);
+        LinearLayout.LayoutParams libraryTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        libraryTitleLp.topMargin = dp(16);
+        alarmCard.addView(libraryTitle, libraryTitleLp);
+        alarmCard.addView(text("WAV PCM · mono · 16 kHz · 16-bit · maks. 420 KB",
+                10, activePalette.muted, false));
+        ringtoneUploadButton = button("＋  Unggah ringtone WAV", false);
+        LinearLayout.LayoutParams uploadLp = matchHeight(dp(46));
+        uploadLp.topMargin = dp(8);
+        alarmCard.addView(ringtoneUploadButton, uploadLp);
+        ringtoneUploadButton.setOnClickListener(v -> openRingtonePicker());
+
+        ringtoneListContainer = new LinearLayout(this);
+        ringtoneListContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ringtoneLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ringtoneLp.topMargin = dp(8);
+        alarmCard.addView(ringtoneListContainer, ringtoneLp);
+
+        TextView volumeTitle = text("Volume speaker", 12, activePalette.text, true);
+        LinearLayout.LayoutParams volumeTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        volumeTitleLp.topMargin = dp(12);
+        alarmCard.addView(volumeTitle, volumeTitleLp);
+        LinearLayout volumeRow = new LinearLayout(this);
+        volumeRow.setGravity(Gravity.CENTER_VERTICAL);
+        alarmVolumeSeek = new android.widget.SeekBar(this);
+        alarmVolumeSeek.setMax(80);
+        alarmVolumeSeek.setProgress(35);
+        volumeRow.addView(alarmVolumeSeek, new LinearLayout.LayoutParams(0, dp(40), 1));
+        alarmVolumeValue = text("45%", 11, activePalette.muted, true);
+        volumeRow.addView(alarmVolumeValue, new LinearLayout.LayoutParams(dp(42),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        alarmCard.addView(volumeRow);
+        alarmVolumeSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                int value = 10 + progress;
+                alarmVolumeValue.setText(value + "%");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                setAlarmVolume(10 + seekBar.getProgress());
+            }
+        });
+
+        TextView powerTitle = text("Daya & Deep Sleep", 13, activePalette.text, true);
+        LinearLayout.LayoutParams powerTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        powerTitleLp.topMargin = dp(16);
+        alarmCard.addView(powerTitle, powerTitleLp);
+        deepSleepSummary = text("Auto sleep: 15 menit · mematikan Wi-Fi dan layar saat tidak digunakan.",
+                11, activePalette.muted, false);
+        LinearLayout.LayoutParams sleepSummaryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sleepSummaryLp.topMargin = dp(4);
+        alarmCard.addView(deepSleepSummary, sleepSummaryLp);
+        deepSleepSeek = new android.widget.SeekBar(this);
+        deepSleepSeek.setMax(12); // 0=off, 1..12 = 5..60 menit
+        deepSleepSeek.setProgress(3); // default 15 menit
+        alarmCard.addView(deepSleepSeek, matchHeight(dp(40)));
+        deepSleepSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                updateDeepSleepLabel(progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                int minutes = seekBar.getProgress() == 0 ? 0 : seekBar.getProgress() * 5;
+                setDeepSleepMinutes(minutes);
+            }
+        });
+        manualSleepButton = button("Tidur sekarang", false);
+        LinearLayout.LayoutParams manualSleepLp = matchHeight(dp(44));
+        manualSleepLp.topMargin = dp(6);
+        alarmCard.addView(manualSleepButton, manualSleepLp);
+        manualSleepButton.setOnClickListener(v -> confirmManualSleep());
+
+        modeContainer.addView(alarmCard);
+        refreshAlarmList();
+    }
+
+    private void refreshAlarmList() {
+        if (alarmRequestPending || alarmListContainer == null) return;
+        final String host = saveRobotHost();
+        alarmRequestPending = true;
+        if (alarmAddButton != null) alarmAddButton.setEnabled(false);
+        if (ringtoneUploadButton != null) ringtoneUploadButton.setEnabled(false);
+        if (alarmClockStatus != null) alarmClockStatus.setText("Mengambil status RTC…");
+        io.execute(() -> {
+            try {
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                JSONObject ringtones = requestRobotJson(host, "/api/ringtones", "GET", null);
+                JSONObject audioState = requestRobotJson(host, "/api/audio", "GET", null);
+                JSONObject powerState = requestRobotJson(host, "/api/power", "GET", null);
+                runOnUiThread(() -> {
+                    alarmRequestPending = false;
+                    renderAlarmList(clock, alarms);
+                    renderRingtoneCatalog(ringtones);
+                    renderAudioState(audioState);
+                    renderPowerState(powerState);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    alarmRequestPending = false;
+                    if (alarmClockStatus != null) {
+                        alarmClockStatus.setText("Robot belum dapat dihubungi. Sambungkan Wi-Fi Mochi lalu muat ulang.");
+                    }
+                    if (alarmAddButton != null) alarmAddButton.setEnabled(false);
+                    if (alarmListContainer != null) {
+                        alarmListContainer.removeAllViews();
+                        alarmListContainer.addView(text(e.getMessage() == null
+                                ? "Koneksi alarm gagal." : e.getMessage(),
+                                11, activePalette.muted, false));
+                    }
+                });
+            }
+        });
+    }
+
+    private JSONObject requestRobotJson(String host, String path, String method, String body)
+            throws Exception {
+        Network network = findWifiNetworkForHost(host);
+        if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) network.openConnection(
+                    new URL("http://" + host + path));
+            connection.setRequestMethod(method);
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3500);
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type",
+                        "application/x-www-form-urlencoded; charset=UTF-8");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+
+            int code = connection.getResponseCode();
+            InputStream stream = (code >= 200 && code < 300)
+                    ? connection.getInputStream() : connection.getErrorStream();
+            StringBuilder response = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+            }
+            if (code < 200 || code >= 300) {
+                throw new IOException("HTTP " + code + (response.length() > 0
+                        ? " · " + response : ""));
+            }
+            return new JSONObject(response.toString());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void syncAlarmClock() {
+        final String host = saveRobotHost();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        String body = "year=" + now.get(java.util.Calendar.YEAR)
+                + "&month=" + (now.get(java.util.Calendar.MONTH) + 1)
+                + "&day=" + now.get(java.util.Calendar.DAY_OF_MONTH)
+                + "&hour=" + now.get(java.util.Calendar.HOUR_OF_DAY)
+                + "&minute=" + now.get(java.util.Calendar.MINUTE)
+                + "&second=" + now.get(java.util.Calendar.SECOND);
+
+        if (alarmClockStatus != null) alarmClockStatus.setText("Menyamakan jam robot dengan ponsel…");
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/clock", "POST", body);
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                runOnUiThread(() -> {
+                    renderAlarmList(clock, alarms);
+                    toast("Jam Mochi berhasil disinkronkan.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (alarmClockStatus != null) alarmClockStatus.setText(
+                            "Sinkronisasi gagal: " + e.getMessage());
+                    toast("RTC belum tersedia atau waktu gagal disimpan.");
+                });
+            }
+        });
+    }
+
+    private void renderAlarmList(JSONObject clock, JSONObject alarms) {
+        if (alarmListContainer == null) return;
+        alarmListContainer.removeAllViews();
+
+        boolean rtcAvailable = alarms.optBoolean("available", false)
+                && clock.optBoolean("available", false);
+        boolean clockValid = clock.optBoolean("valid", false);
+        alarmSoundSupported = alarms.optBoolean("soundSupported", false);
+        if (!rtcAvailable) {
+            alarmClockStatus.setText("RTC DS3231 belum terdeteksi. Periksa sambungan I²C dan catu 3,3 V.");
+            alarmAddButton.setEnabled(false);
+        } else if (!clockValid) {
+            alarmClockStatus.setText("RTC terdeteksi, tetapi jam belum valid. Ketuk “Sinkronkan jam”.");
+            alarmAddButton.setEnabled(false);
+        } else {
+            String date = String.format(Locale.US, "%02d/%02d/%04d",
+                    clock.optInt("day"), clock.optInt("month"), clock.optInt("year"));
+            String time = String.format(Locale.US, "%02d:%02d:%02d",
+                    clock.optInt("hour"), clock.optInt("minute"), clock.optInt("second"));
+            alarmClockStatus.setText("RTC aktif  ·  " + date + "  ·  " + time);
+            alarmAddButton.setEnabled(true);
+        }
+
+        org.json.JSONArray items = alarms.optJSONArray("items");
+        if (items == null) {
+            alarmListContainer.addView(text("Daftar alarm belum tersedia.", 11,
+                    activePalette.muted, false));
+            return;
+        }
+
+        int configured = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject alarm = items.optJSONObject(i);
+            if (alarm == null) continue;
+            final int id = alarm.optInt("id", i);
+            boolean enabled = alarm.optInt("enabled", 0) == 1;
+            boolean vibration = alarm.optInt("vibration", 0) == 1;
+            boolean sound = alarm.optInt("sound", 0) == 1;
+            String ringtone = alarm.optString("ringtone", "mochi_bell");
+            int hour = alarm.optInt("hour", 0);
+            int minute = alarm.optInt("minute", 0);
+            int days = alarm.optInt("days", 0);
+            boolean hasConfig = enabled || days != 0 || hour != 0 || minute != 0
+                    || alarm.optInt("year", 0) != 0 || alarm.optInt("month", 0) != 0
+                    || alarm.optInt("day", 0) != 0 || vibration || sound;
+            if (id >= 0 && id < alarmSlotConfigured.length) alarmSlotConfigured[id] = hasConfig;
+            if (!hasConfig) continue;
+            configured++;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(roundRect(activePalette.innerCard,
+                    activePalette.cardStroke, 16));
+
+            LinearLayout heading = new LinearLayout(this);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text("Alarm " + (id + 1), 12,
+                    activePalette.muted, true);
+            heading.addView(title, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView time = text(hasConfig
+                    ? String.format(Locale.US, "%02d:%02d", hour, minute)
+                    : "Belum diatur", 18, activePalette.text, true);
+            heading.addView(time);
+            row.addView(heading);
+
+            String outputs = (sound ? "Suara: " + ringtone
+                    + (alarmSoundSupported ? "" : " (belum siap)") : "Suara mati")
+                    + (vibration ? "  ·  Getar aktif" : "  ·  Getar mati");
+            String detail = hasConfig ? describeAlarmDays(days) + "  ·  " + outputs : "Slot kosong";
+            TextView subtitle = text(detail, 11, activePalette.muted, false);
+            subtitle.setPadding(0, dp(3), 0, dp(8));
+            row.addView(subtitle);
+
+            LinearLayout controls = new LinearLayout(this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            MaterialButton edit = button(hasConfig ? "Ubah" : "Atur", false);
+            edit.setEnabled(rtcAvailable && clockValid);
+            MaterialButton toggle = button(enabled ? "Nonaktifkan" : "Aktifkan", enabled);
+            controls.addView(edit, new LinearLayout.LayoutParams(0, dp(42), 1));
+            LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+            toggleLp.leftMargin = dp(8);
+            controls.addView(toggle, toggleLp);
+            row.addView(controls);
+
+            edit.setOnClickListener(v -> editAlarm(id, alarm));
+            toggle.setEnabled(rtcAvailable && clockValid && hasConfig);
+            toggle.setOnClickListener(v -> setAlarmEnabled(id, alarm, !enabled));
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (configured > 1) rowLp.topMargin = dp(8);
+            alarmListContainer.addView(row, rowLp);
+        }
+
+        if (configured == 0) {
+            TextView empty = text("Belum ada jadwal. Tambahkan alarm pertama untuk Mochi.",
+                    11, activePalette.muted, false);
+            empty.setPadding(0, dp(8), 0, 0);
+            alarmListContainer.addView(empty, 0);
+        }
+    }
+
+    private String describeAlarmDays(int mask) {
+        if (mask == 0x7F) return "Setiap hari";
+        String[] names = {"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"};
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            if ((mask & (1 << i)) == 0) continue;
+            if (out.length() > 0) out.append(" · ");
+            out.append(names[i]);
+        }
+        return out.length() == 0 ? "Tidak berulang" : out.toString();
+    }
+
+    private int findFreeAlarmSlot() {
+        for (int id = 0; id < alarmSlotConfigured.length; id++) {
+            if (!alarmSlotConfigured[id]) return id;
+        }
+        return -1;
+    }
+
+    private void editAlarm(int id, JSONObject existing) {
+        final boolean hasConfig = existing != null && (existing.optInt("enabled", 0) == 1
+                || existing.optInt("days", 0) != 0 || existing.optInt("hour", 0) != 0
+                || existing.optInt("minute", 0) != 0 || existing.optInt("vibration", 0) == 1
+                || existing.optInt("sound", 0) == 1
+                || existing.optInt("year", 0) != 0 || existing.optInt("month", 0) != 0
+                || existing.optInt("day", 0) != 0);
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        android.widget.TimePicker picker = new android.widget.TimePicker(this);
+        picker.setIs24HourView(true);
+        picker.setHour(existing == null ? now.get(java.util.Calendar.HOUR_OF_DAY)
+                : existing.optInt("hour", now.get(java.util.Calendar.HOUR_OF_DAY)));
+        picker.setMinute(existing == null ? (now.get(java.util.Calendar.MINUTE) + 1) % 60
+                : existing.optInt("minute", now.get(java.util.Calendar.MINUTE)));
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(4), dp(4), dp(4), 0);
+        form.addView(text("Pilih waktu", 12, activePalette.muted, true));
+        form.addView(picker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView repeatLabel = text("Ulang setiap", 12, activePalette.muted, true);
+        repeatLabel.setPadding(0, dp(8), 0, dp(6));
+        form.addView(repeatLabel);
+        ChipGroup weekdays = new ChipGroup(this);
+        weekdays.setSingleSelection(false);
+        weekdays.setSelectionRequired(false);
+        weekdays.setChipSpacingHorizontal(dp(5));
+        weekdays.setChipSpacingVertical(dp(5));
+        String[] names = {"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"};
+        int oldMask = existing == null ? 0x7F : existing.optInt("days", 0);
+        for (int i = 0; i < names.length; i++) {
+            Chip chip = new Chip(this);
+            chip.setText(names[i]);
+            chip.setCheckable(true);
+            chip.setClickable(true);
+            chip.setChecked(existing == null ? true : (oldMask & (1 << i)) != 0);
+            chip.setEnsureMinTouchTargetSize(false);
+            chip.setMinHeight(dp(42));
+            chip.setChipCornerRadius(dp(15));
+            chip.setChipStrokeWidth(dp(1));
+            chip.setChipStrokeColor(ColorStateList.valueOf(activePalette.cardStroke));
+            chip.setChipBackgroundColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accent, activePalette.neutralButton}));
+            chip.setTextColor(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activePalette.accentOn, activePalette.text}));
+            weekdays.addView(chip, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+        }
+        form.addView(weekdays);
+
+        android.widget.CheckBox oneShot = new android.widget.CheckBox(this);
+        oneShot.setText("Sekali saja (pilih tanggal)");
+        oneShot.setTextSize(13);
+        oneShot.setTextColor(activePalette.text);
+        oneShot.setMinHeight(dp(44));
+        boolean existingOneShot = existing != null && hasConfig
+                && existing.optInt("days", 0) == 0;
+        oneShot.setChecked(existingOneShot);
+        form.addView(oneShot);
+
+        TextView dateLabel = text("Tanggal alarm", 12, activePalette.muted, true);
+        form.addView(dateLabel);
+        java.util.Calendar dateDefault = java.util.Calendar.getInstance();
+        dateDefault.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        int alarmYear = existingOneShot ? existing.optInt("year", dateDefault.get(java.util.Calendar.YEAR))
+                : dateDefault.get(java.util.Calendar.YEAR);
+        int alarmMonth = existingOneShot ? existing.optInt("month", dateDefault.get(java.util.Calendar.MONTH) + 1)
+                : dateDefault.get(java.util.Calendar.MONTH) + 1;
+        int alarmDay = existingOneShot ? existing.optInt("day", dateDefault.get(java.util.Calendar.DAY_OF_MONTH))
+                : dateDefault.get(java.util.Calendar.DAY_OF_MONTH);
+        android.widget.DatePicker datePicker = new android.widget.DatePicker(this);
+        datePicker.updateDate(alarmYear, Math.max(0, alarmMonth - 1), alarmDay);
+        datePicker.setMinDate(System.currentTimeMillis() - 86400000L);
+        datePicker.setVisibility(existingOneShot ? View.VISIBLE : View.GONE);
+        dateLabel.setVisibility(existingOneShot ? View.VISIBLE : View.GONE);
+        if (existingOneShot) {
+            repeatLabel.setVisibility(View.GONE);
+            weekdays.setVisibility(View.GONE);
+        }
+        oneShot.setOnCheckedChangeListener((buttonView, checked) -> {
+            repeatLabel.setVisibility(checked ? View.GONE : View.VISIBLE);
+            weekdays.setVisibility(checked ? View.GONE : View.VISIBLE);
+            dateLabel.setVisibility(checked ? View.VISIBLE : View.GONE);
+            datePicker.setVisibility(checked ? View.VISIBLE : View.GONE);
+        });
+        form.addView(datePicker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        android.widget.CheckBox sound = new android.widget.CheckBox(this);
+        sound.setText("Suara melalui speaker");
+        sound.setTextSize(13);
+        sound.setTextColor(activePalette.text);
+        sound.setMinHeight(dp(44));
+        sound.setChecked(existing != null && existing.optInt("sound", 0) == 1
+                && alarmSoundSupported);
+        sound.setEnabled(alarmSoundSupported);
+        LinearLayout.LayoutParams soundLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        soundLp.topMargin = dp(8);
+        form.addView(sound, soundLp);
+
+        ArrayList<String> ringtoneIds = new ArrayList<>();
+        ArrayList<String> ringtoneNames = new ArrayList<>();
+        for (int i = 0; i < ringtoneCatalog.length(); i++) {
+            JSONObject item = ringtoneCatalog.optJSONObject(i);
+            if (item == null) continue;
+            ringtoneIds.add(item.optString("id", ""));
+            ringtoneNames.add(item.optString("name", item.optString("id", "Ringtone")));
+        }
+        if (ringtoneIds.isEmpty()) {
+            ringtoneIds.add("mochi_bell"); ringtoneNames.add("Mochi Bell");
+            ringtoneIds.add("soft_rise"); ringtoneNames.add("Soft Rise");
+            ringtoneIds.add("pixel_pulse"); ringtoneNames.add("Pixel Pulse");
+        }
+        android.widget.Spinner ringtone = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ringtoneAdapter = new android.widget.ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, ringtoneNames);
+        ringtoneAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ringtone.setAdapter(ringtoneAdapter);
+        String selectedRingtone = existing == null
+                ? "mochi_bell" : existing.optString("ringtone", "mochi_bell");
+        int selectedIndex = ringtoneIds.indexOf(selectedRingtone);
+        ringtone.setSelection(Math.max(0, selectedIndex));
+        ringtone.setEnabled(alarmSoundSupported);
+        form.addView(ringtone, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        android.widget.CheckBox vibration = new android.widget.CheckBox(this);
+        vibration.setText("Getar saat alarm aktif");
+        vibration.setTextSize(13);
+        vibration.setTextColor(activePalette.text);
+        vibration.setMinHeight(dp(44));
+        vibration.setChecked(existing == null || existing.optInt("vibration", 1) == 1);
+        LinearLayout.LayoutParams vibrationLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        form.addView(vibration, vibrationLp);
+
+        TextView soundNote = text(alarmSoundSupported
+                ? "Suara dan getar dapat diaktifkan secara terpisah."
+                : "Audio I2S belum siap. Alarm getar tetap dapat digunakan.",
+                10, activePalette.muted, false);
+        form.addView(soundNote);
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(hasConfig ? "Ubah alarm " + (id + 1) : "Alarm baru")
+                .setView(form)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    int mask = 0;
+                    if (!oneShot.isChecked()) {
+                        for (int i = 0; i < weekdays.getChildCount(); i++) {
+                            View child = weekdays.getChildAt(i);
+                            if (child instanceof Chip && ((Chip) child).isChecked()) mask |= (1 << i);
+                        }
+                        if (mask == 0) {
+                            toast("Pilih minimal satu hari pengulangan atau aktifkan alarm sekali saja.");
+                            return;
+                        }
+                    }
+                    boolean wantsVibration = vibration.isChecked();
+                    boolean wantsSound = sound.isChecked();
+                    if (wantsSound && !alarmSoundSupported) {
+                        toast("Modul audio belum siap.");
+                        return;
+                    }
+                    boolean enabled = existing == null || existing.optInt("enabled", 0) == 1;
+                    if (enabled && !wantsVibration && !wantsSound) {
+                        enabled = false;
+                        toast("Alarm disimpan nonaktif karena suara dan getar dimatikan.");
+                    }
+                    String ringtoneId = ringtoneIds.get(Math.max(0, ringtone.getSelectedItemPosition()));
+                    int hour = picker.getHour();
+                    int minute = picker.getMinute();
+                    String body = "id=" + id + "&enabled=" + (enabled ? 1 : 0)
+                            + "&hour=" + hour + "&minute=" + minute
+                            + "&days=" + mask
+                            + "&vibration=" + (wantsVibration ? 1 : 0)
+                            + "&sound=" + (wantsSound ? 1 : 0)
+                            + "&ringtone=" + ringtoneId;
+                    if (oneShot.isChecked()) {
+                        body += "&year=" + datePicker.getYear()
+                                + "&month=" + (datePicker.getMonth() + 1)
+                                + "&day=" + datePicker.getDayOfMonth();
+                    }
+                    postAlarmMutation(body, "Jadwal alarm disimpan.");
+                });
+        if (hasConfig) {
+            builder.setNeutralButton("Hapus", (dialog, which) -> deleteAlarm(id));
+        }
+        builder.show();
+    }
+
+    private void setAlarmEnabled(int id, JSONObject alarm, boolean enabled) {
+        boolean vibration = alarm.optInt("vibration", 0) == 1;
+        boolean sound = alarm.optInt("sound", 0) == 1;
+        String ringtone = alarm.optString("ringtone", "mochi_bell");
+        if (enabled && !vibration && !sound) {
+            toast("Pilih suara atau getaran sebelum mengaktifkan alarm.");
+            return;
+        }
+        if (enabled && sound && !alarmSoundSupported) {
+            if (!vibration) {
+                toast("Modul audio belum siap dan getaran mati. Alarm tidak dapat diaktifkan.");
+                return;
+            }
+            sound = false;
+            toast("Audio belum siap; alarm akan memakai getaran saja.");
+        }
+        String body = "id=" + id
+                + "&enabled=" + (enabled ? 1 : 0)
+                + "&hour=" + alarm.optInt("hour", 0)
+                + "&minute=" + alarm.optInt("minute", 0)
+                + "&days=" + alarm.optInt("days", 0)
+                + "&vibration=" + (vibration ? 1 : 0)
+                + "&sound=" + (sound ? 1 : 0)
+                + "&ringtone=" + ringtone;
+        if (alarm.optInt("days", 0) == 0) {
+            body += "&year=" + alarm.optInt("year", 0)
+                    + "&month=" + alarm.optInt("month", 0)
+                    + "&day=" + alarm.optInt("day", 0);
+        }
+        postAlarmMutation(body, enabled ? "Alarm diaktifkan." : "Alarm dinonaktifkan.");
+    }
+
+    private void deleteAlarm(int id) {
+        postAlarmMutation("action=delete&id=" + id, "Jadwal alarm dihapus.");
+    }
+
+    private void postAlarmMutation(String body, String successMessage) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/alarms", "POST", body);
+                JSONObject clock = requestRobotJson(host, "/api/clock", "GET", null);
+                JSONObject alarms = requestRobotJson(host, "/api/alarms", "GET", null);
+                runOnUiThread(() -> {
+                    renderAlarmList(clock, alarms);
+                    toast(successMessage);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (alarmClockStatus != null) {
+                        alarmClockStatus.setText("Perubahan alarm gagal: " + e.getMessage());
+                    }
+                    toast("Robot menolak perubahan alarm. Periksa RTC dan jadwal.");
+                });
+            }
+        });
+    }
+
+    private void openRingtonePicker() {
+        if (!ringtoneStorageAvailable) {
+            toast("Penyimpanan ringtone LittleFS belum tersedia.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/wav");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"audio/wav", "audio/x-wav", "application/octet-stream"});
+        startActivityForResult(intent, REQ_RINGTONE_FILE);
+    }
+
+    private void uploadRingtoneFile(Uri uri) {
+        final String host = saveRobotHost();
+        setStatus("Mengunggah ringtone ke Mochi…");
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) throw new IOException(connectionHelpText(describeWifiNetworks()));
+
+                String fileName = queryDisplayName(uri);
+                if (fileName == null || fileName.trim().isEmpty()) fileName = "mochi.wav";
+                fileName = fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (!fileName.toLowerCase(Locale.US).endsWith(".wav")) fileName += ".wav";
+
+                long fileSize = queryGpxFileSize(uri);
+                if (fileSize < 1 || fileSize > MAX_RINGTONE_BYTES) {
+                    throw new IOException("WAV harus berukuran 1–420 KB.");
+                }
+
+                String boundary = "----MochiWav" + System.nanoTime();
+                String prefix = "--" + boundary + "\r\n"
+                        + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                        + "Content-Type: audio/wav\r\n\r\n";
+                String suffix = "\r\n--" + boundary + "--\r\n";
+                byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+                byte[] suffixBytes = suffix.getBytes(StandardCharsets.UTF_8);
+                long requestLength = prefixBytes.length + fileSize + suffixBytes.length;
+
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/ringtones/upload"));
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(20000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                connection.setFixedLengthStreamingMode(requestLength);
+
+                try (OutputStream out = connection.getOutputStream();
+                     InputStream input = getContentResolver().openInputStream(uri)) {
+                    if (input == null) throw new IOException("File WAV tidak dapat dibaca.");
+                    out.write(prefixBytes);
+                    byte[] buffer = new byte[8192];
+                    long copied = 0;
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        copied += count;
+                        if (copied > MAX_RINGTONE_BYTES) {
+                            throw new IOException("Ukuran WAV melebihi 420 KB.");
+                        }
+                        out.write(buffer, 0, count);
+                    }
+                    if (copied != fileSize) {
+                        throw new IOException("Ukuran file berubah saat dibaca.");
+                    }
+                    out.write(suffixBytes);
+                    out.flush();
+                }
+
+                int code = connection.getResponseCode();
+                InputStream responseStream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder response = new StringBuilder();
+                if (responseStream != null) {
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(responseStream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) response.append(line);
+                    }
+                }
+                if (code < 200 || code >= 300) {
+                    throw new IOException("HTTP " + code + " · " + response);
+                }
+                JSONObject result = new JSONObject(response.toString());
+                if (!result.optBoolean("ok", false)) throw new IOException("Firmware menolak file WAV.");
+
+                runOnUiThread(() -> {
+                    setStatus("Ringtone berhasil diunggah.");
+                    toast("Ringtone tersimpan di Mochi.");
+                    refreshAlarmList();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    setStatus("Upload ringtone gagal.");
+                    toast("WAV gagal diunggah: " + e.getMessage());
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void renderRingtoneCatalog(JSONObject catalog) {
+        if (catalog == null) return;
+        ringtoneCatalog = catalog.optJSONArray("items");
+        if (ringtoneCatalog == null) ringtoneCatalog = new org.json.JSONArray();
+        ringtoneStorageAvailable = catalog.optBoolean("storageAvailable", false);
+        boolean audioReady = catalog.optBoolean("available", false);
+        if (ringtoneUploadButton != null) ringtoneUploadButton.setEnabled(ringtoneStorageAvailable);
+        if (ringtoneListContainer == null) return;
+        ringtoneListContainer.removeAllViews();
+
+        if (ringtoneCatalog.length() == 0) {
+            ringtoneListContainer.addView(text("Belum ada ringtone tersedia.", 11,
+                    activePalette.muted, false));
+            return;
+        }
+
+        for (int i = 0; i < ringtoneCatalog.length(); i++) {
+            JSONObject item = ringtoneCatalog.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("id", "");
+            String name = item.optString("name", id);
+            boolean builtin = item.optBoolean("builtin", false);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 14));
+
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text(name, 12, activePalette.text, true);
+            top.addView(title, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView type = text(builtin ? "BAWAAN" : "WAV", 9,
+                    activePalette.muted, true);
+            top.addView(type);
+            row.addView(top);
+
+            LinearLayout controls = new LinearLayout(this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            MaterialButton preview = button("▶  Preview", false);
+            preview.setTextSize(11);
+            controls.addView(preview, new LinearLayout.LayoutParams(0, dp(38), 1));
+            preview.setEnabled(audioReady);
+            preview.setOnClickListener(v -> playRingtonePreview(id));
+
+            if (!builtin) {
+                MaterialButton rename = button("Ubah nama", false);
+                rename.setTextSize(10);
+                LinearLayout.LayoutParams renameLp = new LinearLayout.LayoutParams(0, dp(38), 1);
+                renameLp.leftMargin = dp(5);
+                controls.addView(rename, renameLp);
+                rename.setOnClickListener(v -> renameRingtone(id, name));
+
+                MaterialButton delete = button("Hapus", false);
+                delete.setTextSize(10);
+                LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(0, dp(38), 1);
+                deleteLp.leftMargin = dp(5);
+                controls.addView(delete, deleteLp);
+                delete.setOnClickListener(v -> confirmDeleteRingtone(id, name));
+            }
+
+            LinearLayout.LayoutParams controlsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            controlsLp.topMargin = dp(6);
+            row.addView(controls, controlsLp);
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = dp(6);
+            ringtoneListContainer.addView(row, rowLp);
+        }
+    }
+
+    private void renderAudioState(JSONObject state) {
+        if (state == null || alarmVolumeSeek == null) return;
+        int volume = Math.max(10, Math.min(90, state.optInt("volume", 45)));
+        alarmVolumeSeek.setEnabled(state.optBoolean("available", false));
+        alarmVolumeSeek.setProgress(volume - 10);
+        if (alarmVolumeValue != null) alarmVolumeValue.setText(volume + "%");
+    }
+
+    private void setAlarmVolume(int volume) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/audio", "POST", "volume=" + volume);
+                runOnUiThread(() -> toast("Volume speaker " + volume + "%"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Volume tidak dapat disimpan: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void playRingtonePreview(String id) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/ringtones/preview", "POST", "id=" + id);
+                runOnUiThread(() -> toast("Memutar preview: " + id));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Preview gagal: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void renameRingtone(String id, String currentName) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(currentName);
+        input.setSelection(input.getText().length());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Ubah nama ringtone")
+                .setView(input)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    String name = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        toast("Nama ringtone tidak boleh kosong.");
+                        return;
+                    }
+                    String body;
+                    try {
+                        body = "action=rename&id=" + id + "&name="
+                                + java.net.URLEncoder.encode(name, "UTF-8");
+                    } catch (Exception ignored) {
+                        toast("Nama ringtone tidak valid.");
+                        return;
+                    }
+                    mutateRingtone(body, "Nama ringtone diperbarui.");
+                })
+                .show();
+    }
+
+    private void confirmDeleteRingtone(String id, String name) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Hapus ringtone?")
+                .setMessage("File \"" + name + "\" akan dihapus dari penyimpanan Mochi.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus", (dialog, which) ->
+                        mutateRingtone("action=delete&id=" + id, "Ringtone dihapus."))
+                .show();
+    }
+
+    private void mutateRingtone(String body, String successMessage) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/ringtones", "POST", body);
+                JSONObject catalog = requestRobotJson(host, "/api/ringtones", "GET", null);
+                runOnUiThread(() -> {
+                    renderRingtoneCatalog(catalog);
+                    toast(successMessage);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Perubahan ringtone gagal: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void updateDeepSleepLabel(int progress) {
+        if (deepSleepSummary == null) return;
+        if (progress == 0) {
+            deepSleepSummary.setText("Auto sleep: nonaktif · gunakan tombol tidur manual.");
+        } else {
+            deepSleepSummary.setText("Auto sleep: " + (progress * 5)
+                    + " menit · nonaktif otomatis saat charger terdeteksi.");
+        }
+    }
+
+    private void renderPowerState(JSONObject state) {
+        if (state == null) return;
+        chargerConnected = state.optBoolean("charger", false);
+        int minutes = Math.max(0, Math.min(60, state.optInt("deepSleepMinutes", 15)));
+        if (deepSleepSeek != null) {
+            int progress = minutes == 0 ? 0 : Math.max(1, Math.min(12, minutes / 5));
+            deepSleepSeek.setProgress(progress);
+            updateDeepSleepLabel(progress);
+        }
+        if (deepSleepSummary != null && chargerConnected) {
+            deepSleepSummary.setText("Charger tersambung · auto Deep Sleep ditahan.");
+        }
+        if (manualSleepButton != null) {
+            manualSleepButton.setEnabled(!state.optBoolean("alarmActive", false));
+        }
+    }
+
+    private void setDeepSleepMinutes(int minutes) {
+        final String host = saveRobotHost();
+        io.execute(() -> {
+            try {
+                requestRobotJson(host, "/api/power", "POST", "deepSleepMinutes=" + minutes);
+                JSONObject state = requestRobotJson(host, "/api/power", "GET", null);
+                runOnUiThread(() -> {
+                    renderPowerState(state);
+                    toast(minutes == 0 ? "Auto Deep Sleep dinonaktifkan."
+                            : "Auto Deep Sleep diatur " + minutes + " menit.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Pengaturan daya gagal: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void confirmManualSleep() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tidurkan Mochi?")
+                .setMessage("Wi-Fi dan layar akan mati. Alarm RTC tetap dapat membangunkan robot. Untuk bangun manual, tekan tombol wake yang dipasang pada GPIO3.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Tidur sekarang", (dialog, which) -> {
+                    final String host = saveRobotHost();
+                    io.execute(() -> {
+                        try {
+                            requestRobotJson(host, "/api/power", "POST", "action=sleep");
+                            runOnUiThread(() -> toast("Mochi masuk Deep Sleep."));
+                        } catch (Exception e) {
+                            runOnUiThread(() -> toast("Mochi tidak dapat tidur: " + e.getMessage()));
+                        }
+                    });
+                })
+                .show();
+    }
 
     private void robotPost(String path, String body) {
         String host = saveRobotHost();

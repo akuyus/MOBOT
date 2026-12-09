@@ -35,16 +35,13 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
-## Wiring OLED
+## Wiring lengkap di aplikasi
 
-| OLED SSD1306 | ESP32-C3 SuperMini |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | GPIO0 |
-| SCL | GPIO1 |
+Buka **Profil → Panduan perangkat** pada Mochi Buddy untuk langkah wiring lengkap, checklist sebelum power-on, dan profil pin dasar, firmware v2.3, serta v2.4. Semua profil berbagi OLED I²C GPIO0/GPIO1, tetapi pin touch, RTC, audio, motor, dan charger-sense berbeda. **Jangan mencampur pin map antarversi firmware.** File sumber panduan juga tersedia di [MOCHI_WIRING.md](android/app/src/main/assets/MOCHI_WIRING.md).
 
-Periksa tegangan dan label pin sebelum menyolder.
+## Firmware RTC dan alarm (tahap v2.3)
+
+Firmware menambahkan driver DS3231 tanpa library RTC eksternal, sinkronisasi jam lokal, 8 slot alarm mingguan/sekali jalan, getaran melalui MOSFET, dan TTP223 untuk menghentikan alarm. Pemetaan OLED GPIO0/1, tombol BOOT GPIO9, dan LED onboard GPIO8 tetap. Audio MAX98357A, upload ringtone, serta Deep Sleep belum tersedia pada tahap firmware ini. Kontrak endpoint berada di [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md).
 
 ## Mood dan kebutuhan
 
@@ -89,3 +86,17 @@ Build CI bukan pengujian hardware. Uji OLED, hotspot, tombol, mood, GPS GPX, tim
 ## Mode themes
 
 Each mode now has its own visual identity: **Mochi Garden** (Ekspresi, pink), **Midnight Transit** (Maps, cyan), **Fern Trail** (GPX, leaf green), and **Warm Archive** (Riwayat, amber). The native app presents Riwayat as a dedicated fourth destination. See [design-system/mode-themes.md](design-system/mode-themes.md) and [design-system/tokens.json](design-system/tokens.json).
+
+
+## Firmware v2.4 — RTC, alarm, audio, dan penghematan daya
+
+Firmware branch pengembangan menambahkan DS3231 dengan 8 slot alarm mingguan/sekali-jalan, TTP223 sebagai penghenti alarm, motor getar via MOSFET, dan output audio MAX98357A/I²S. Perpustakaan ringtone mendukung tiga chime bawaan serta WAV PCM 16-bit mono 16 kHz hingga 420 KB di LittleFS. Aplikasi Android mengelola alarm dan ringtone dari area Mochi tanpa menambah tab utama.
+
+Deep Sleep manual dan otomatis memakai RTC/tombol wake di GPIO3. Auto sleep dapat diatur 0 atau 5–60 menit dan ditahan ketika charger terdeteksi pada GPIO21. Lihat [FIRMWARE_API.md](docs/FIRMWARE_API.md) dan [MOCHI_V2_WIRING.md](docs/MOCHI_V2_WIRING.md).
+
+**Batas verifikasi:** CI membangun kode, tetapi pengujian audio, kapasitas LittleFS, arus, charger detection, wake RTC, dan wake tombol harus dilakukan pada unit ESP32-C3 SuperMini dan rangkaian fisik yang sebenarnya.
+
+
+## Intro video aplikasi
+
+Intro pertama kali memakai video Mochi yang diberikan pengguna, dengan tombol **Lewati** dan audio mengikuti pengaturan efek suara. File MP4 teroptimasi harus ditambahkan ke `android/app/src/main/res/raw/mochi_intro.mp4`. Bila asset belum tersedia, aplikasi tetap berjalan memakai animasi intro lama. Detail file dan pengujian ada di [docs/INTRO_VIDEO.md](docs/INTRO_VIDEO.md).

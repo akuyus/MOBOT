@@ -38,6 +38,7 @@ public final class Android11MaterialCompatibilityTest {
                 .edit()
                 .putBoolean("sfx_enabled", false)
                 .putBoolean("light_mode", false)
+                .putBoolean("intro_video_seen", false)
                 .apply();
 
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -48,6 +49,8 @@ public final class Android11MaterialCompatibilityTest {
 
                     FrameLayout root = (FrameLayout) readField(activity, "rootLayout");
                     assertNotNull("The main activity root must be created", root);
+                    assertNotNull("The intro video/fallback overlay must be created on first launch",
+                            readField(activity, "introContainer"));
                     assertNotNull("The app must use Material 3 bottom navigation",
                             findBottomNavigation(root));
                     assertTrue("Material buttons must be present on the initial screen",
@@ -83,6 +86,14 @@ public final class Android11MaterialCompatibilityTest {
                     assertEquals("expression", readField(activity, "activeMode"));
                     assertNotNull("Expression screen must remain available",
                             readField(activity, "modeContainer"));
+                    assertNotNull("Native alarm list must be constructed on Android 11",
+                            readField(activity, "alarmListContainer"));
+                    assertNotNull("Ringtone library must be constructed on Android 11",
+                            readField(activity, "ringtoneListContainer"));
+                    assertNotNull("Deep Sleep control must be constructed on Android 11",
+                            readField(activity, "deepSleepSeek"));
+                    assertEquals("The existing four primary destinations must remain unchanged",
+                            4, ((BottomNavigationView) findBottomNavigation(root)).getMenu().size());
                 } catch (Exception error) {
                     throw new AssertionError("Android 11 Material compatibility smoke test failed", error);
                 }
