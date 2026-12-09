@@ -59,9 +59,10 @@ DS3231:
 - Firmware mengaktifkan pull-up internal.
 
 MAX98357A:
-- VIN → catu amplifier sesuai spesifikasi breakout (banyak modul menerima 5V; periksa modul).
+- VIN → catu amplifier sesuai spesifikasi breakout; IC MAX98357A sendiri menerima VDD 2,5–5,5V.
 - GND → GND bersama.
 - BCLK → GPIO5; LRC/WS → GPIO6; DIN → GPIO7.
+- Bypass supply dekat amplifier dengan kapasitor 10µF dan 0,1µF paralel antara VIN/VDD dan GND. Jika sudah terpasang pada breakout, jangan menambahkan lagi tanpa memeriksa skematik.
 - Speaker hanya dipasang di antara OUT+ dan OUT− amplifier.
 - Jangan menghubungkan OUT− ke GND; keluaran speaker MAX98357A bersifat BTL.
 - Profil v2.3 tidak menetapkan GPIO motor getar atau GPIO charger-sense.
@@ -102,10 +103,11 @@ Motor getar — WAJIB memakai driver:
 - Bila modul driver sudah memiliki MOSFET dan diode, ikuti terminal IN/VCC/GND modul; jangan menambahkan tahap driver kedua tanpa skema.
 
 Audio MAX98357A:
-- VIN → catu amplifier sesuai spesifikasi breakout (misalnya 5V bila modul mengizinkan).
+- VIN → catu amplifier sesuai spesifikasi breakout; IC MAX98357A sendiri menerima VDD 2,5–5,5V. Ikuti rating VIN breakout.
 - GND → GND bersama.
 - BCLK → GPIO6; LRC/WS → GPIO7; DIN → GPIO10.
-- Speaker hanya di antara OUT+ dan OUT−. Jangan sambungkan output speaker ke GND.
+- Bypass supply dekat amplifier dengan kapasitor 10µF dan 0,1µF paralel antara VIN/VDD dan GND. Jika sudah terpasang pada breakout, jangan menambahkan lagi tanpa memeriksa skematik.
+- Speaker hanya di antara OUT+ dan OUT−. Jangan sambungkan output speaker ke GND; output bersifat BTL.
 - Jangan memberi daya amplifier dari GPIO. Periksa pin SD/EN; firmware tidak menetapkan GPIO kontrol SD/EN khusus.
 
 Charger sense — hanya pembaca status, bukan pengendali charger:
