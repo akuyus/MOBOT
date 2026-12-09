@@ -56,7 +56,27 @@ jobs:
           emulator-boot-timeout: 900
           # Avoid extra ADB settings calls; QEMU TCG can drop the pipe after slow boot.
           disable-animations: false
-          script: cd android && gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
+          script: |
+            echo "Waiting for Android 11 framework services..."
+            adb wait-for-device
+            ready=false
+            for attempt in $(seq 1 30); do
+              sdk="$(timeout 20s adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+              package_service="$(timeout 20s adb shell service check package 2>/dev/null | tr -d '\r' || true)"
+              if [ "$sdk" = "30" ] && echo "$package_service" | grep -q "found"; then
+                echo "Android 11 framework is ready (API $sdk)."
+                ready=true
+                break
+              fi
+              echo "Framework still starting (attempt ${attempt}/30; API=${sdk:-unknown}; ${package_service:-package service unavailable})"
+              sleep 10
+            done
+            if [ "$ready" != "true" ]; then
+              echo "Android 11 framework did not become ready; aborting emulator smoke test."
+              exit 1
+            fi
+            cd android
+            gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
 
   firmware:
     name: Compile ESP32-C3 firmware
