@@ -96,7 +96,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "mochi_control";
-    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4;
+    private static final int NAV_HOME = 1, NAV_MAPS = 2, NAV_GPX = 3, NAV_HISTORY = 4, NAV_PAIRING = 5;
     private static final int REQ_GPX_FILE = 5101;
     private static final int REQ_GPX_LOCATION = 5102;
     private static final int REQ_MAP_LOCATION = 5103;
@@ -297,7 +297,9 @@ public class MainActivity extends Activity {
         lightMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("light_mode", false);
         activePalette = paletteForMode("expression");
         buildUi();
-        showMode("expression");
+        boolean pairingSeen = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("pairing_setup_seen", false);
+        showMode(pairingSeen ? "expression" : "pairing");
         showIntro();
     }
 
@@ -706,6 +708,8 @@ public class MainActivity extends Activity {
                 .setIcon(android.R.drawable.ic_menu_mapmode);
         menu.add(Menu.NONE, NAV_HISTORY, 3, "Riwayat")
                 .setIcon(android.R.drawable.ic_menu_recent_history);
+        menu.add(Menu.NONE, NAV_PAIRING, 4, "Pairing")
+                .setIcon(android.R.drawable.ic_menu_manage);
         applyNavigationTheme();
         bottomNavigation.setOnItemSelectedListener(item -> {
             if (internalNavSelection) return true;
@@ -713,6 +717,7 @@ public class MainActivity extends Activity {
             else if (item.getItemId() == NAV_MAPS) showMode("navigation");
             else if (item.getItemId() == NAV_GPX) showMode("gpx");
             else if (item.getItemId() == NAV_HISTORY) showMode("history");
+            else if (item.getItemId() == NAV_PAIRING) showMode("pairing");
             return true;
         });
         bottomNavigation.setSelectedItemId(NAV_HOME);
@@ -844,7 +849,12 @@ public class MainActivity extends Activity {
 
     private void addModeHeader(String mode) {
         String title, subtitle, glyph, eyebrow;
-        if ("navigation".equals(mode)) {
+        if ("pairing".equals(mode)) {
+            title = "Hubungkan Mochi";
+            subtitle = "Pasangkan robot ke ponsel melalui Wi-Fi lokal.";
+            glyph = "⌁";
+            eyebrow = "DEVICE PAIRING";
+        } else if ("navigation".equals(mode)) {
             title = "Jelajahi bersama Mochi";
             subtitle = "Cari tujuan, lalu lanjutkan perjalanan dengan Google Maps.";
             glyph = "⌖";
@@ -914,7 +924,8 @@ public class MainActivity extends Activity {
 
         int destinationId = "navigation".equals(mode) ? NAV_MAPS
                 : "gpx".equals(mode) ? NAV_GPX
-                : "history".equals(mode) ? NAV_HISTORY : NAV_HOME;
+                : "history".equals(mode) ? NAV_HISTORY
+                : "pairing".equals(mode) ? NAV_PAIRING : NAV_HOME;
         if (bottomNavigation != null && bottomNavigation.getSelectedItemId() != destinationId) {
             internalNavSelection = true;
             bottomNavigation.setSelectedItemId(destinationId);
@@ -925,7 +936,8 @@ public class MainActivity extends Activity {
             showOledMode();
         } else {
             addModeHeader(mode);
-            if ("navigation".equals(mode)) showNavigationMode();
+            if ("pairing".equals(mode)) showPairingMode();
+            else if ("navigation".equals(mode)) showNavigationMode();
             else if ("gpx".equals(mode)) showGpxMode();
             else showHistoryMode();
         }
@@ -941,6 +953,95 @@ public class MainActivity extends Activity {
     }
 
 
+
+
+    private void showPairingMode() {
+        LinearLayout guide = card();
+        guide.addView(sectionTitle("Pasangkan robot dengan Android"));
+        guide.addView(text("Sambungkan ponsel ke Wi-Fi Mochi, lalu verifikasi bahwa ESP32-C3 bisa dijangkau.",
+                13, activePalette.muted, false));
+
+        LinearLayout wifi = card();
+        wifi.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
+        wifi.addView(text("01  ·  Sambungkan ke Wi-Fi Mochi", 14, activePalette.text, true));
+        wifi.addView(text("Nyalakan robot, buka pengaturan Wi-Fi Android, lalu pilih jaringan mobo.",
+                12, activePalette.muted, false));
+        TextView credentials = text("Jaringan awal:  mobo\nKata sandi:  12121212",
+                13, activePalette.accent, true);
+        credentials.setPadding(0, dp(10), 0, dp(10));
+        wifi.addView(credentials);
+        MaterialButton openWifi = button("Buka pengaturan Wi-Fi", false);
+        wifi.addView(openWifi, matchHeight(dp(48)));
+        openWifi.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+            } catch (Exception error) {
+                toast("Pengaturan Wi-Fi tidak dapat dibuka.");
+            }
+        });
+        guide.addView(wifi);
+
+        LinearLayout verify = card();
+        verify.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 20));
+        verify.addView(text("02  ·  Verifikasi perangkat", 14, activePalette.text, true));
+        verify.addView(text("Alamat bawaan Mochi adalah 192.168.4.1. Ubah hanya jika alamat robot sudah diganti.",
+                12, activePalette.muted, false));
+        TextInputLayout hostField = inputField(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString("robot_host", "192.168.4.1"), "Alamat IP robot");
+        hostInput = hostField.getEditText();
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hostLp.topMargin = dp(12);
+        verify.addView(hostField, hostLp);
+
+        robotText = text(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("robot_paired", false)
+                ? "Perangkat pernah dipasangkan" : "Belum terhubung", 13, activePalette.text, true);
+        robotText.setPadding(0, dp(10), 0, dp(3));
+        verify.addView(robotText);
+        networkHint = text("Pastikan ponsel tetap tersambung ke Wi-Fi mobo meskipun jaringan tidak memiliki internet.",
+                11, activePalette.muted, false);
+        verify.addView(networkHint);
+        deviceSummary = text("Pemeriksaan akan membaca identitas firmware melalui /api/info.",
+                11, activePalette.muted, false);
+        deviceSummary.setPadding(0, dp(6), 0, 0);
+        verify.addView(deviceSummary);
+
+        MaterialButton check = button("Periksa & pasangkan", true);
+        LinearLayout.LayoutParams checkLp = matchHeight(dp(50));
+        checkLp.topMargin = dp(12);
+        verify.addView(check, checkLp);
+        check.setOnClickListener(v -> testRobotConnection());
+        guide.addView(verify);
+
+        MaterialButton finish = button("Masuk ke MOBOT", true);
+        LinearLayout.LayoutParams finishLp = matchHeight(dp(50));
+        finishLp.topMargin = dp(12);
+        guide.addView(finish, finishLp);
+        finish.setOnClickListener(v -> finishPairing(false));
+
+        MaterialButton later = button("Nanti saja", false);
+        LinearLayout.LayoutParams laterLp = matchHeight(dp(46));
+        laterLp.topMargin = dp(6);
+        guide.addView(later, laterLp);
+        later.setOnClickListener(v -> finishPairing(true));
+
+        TextView note = text("Pairing dapat dibuka lagi dari tab Pairing kapan pun. Maps, GPX, dan riwayat tetap bisa dipakai tanpa robot.",
+                11, activePalette.muted, false);
+        note.setPadding(dp(4), dp(10), dp(4), 0);
+        guide.addView(note);
+        modeContainer.addView(guide);
+    }
+
+    private void finishPairing(boolean skipped) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("pairing_setup_seen", true)
+                .putBoolean("pairing_skipped", skipped)
+                .apply();
+        showMode("expression");
+        setStatus(skipped
+                ? "Pairing dilewati. Hubungkan robot nanti dari tab Pairing."
+                : "Selamat datang di MOBOT. Kamu dapat menghubungkan robot dari tab Pairing.");
+    }
 
     private void showNavigationMode() {
         LinearLayout destination = card();
@@ -1180,6 +1281,35 @@ public class MainActivity extends Activity {
 
 
 
+
+    private void addSpotifyCard() {
+        LinearLayout music = card();
+        music.addView(sectionTitle("Spotify & musik eksternal"));
+        music.addView(text("Putar musik dari ponsel atau earphone Bluetooth. Audio Spotify tetap diproses oleh aplikasi Spotify di Android, bukan oleh speaker I²S robot.",
+                12, activePalette.muted, false));
+        MaterialButton openSpotify = button("♫  Buka Spotify", true);
+        LinearLayout.LayoutParams openLp = matchHeight(dp(50));
+        openLp.topMargin = dp(12);
+        music.addView(openSpotify, openLp);
+        openSpotify.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:")));
+            } catch (Exception notInstalled) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://open.spotify.com/")));
+                } catch (Exception error) {
+                    toast("Spotify tidak dapat dibuka di perangkat ini.");
+                }
+            }
+        });
+        TextView limitation = text("Kontrol putar/jeda/lagu berikutnya dan reaksi headphone Mochi belum diaktifkan. Tahap itu memerlukan otorisasi Spotify App Remote dan event sentuh dari firmware.",
+                11, activePalette.muted, false);
+        limitation.setPadding(0, dp(9), 0, 0);
+        music.addView(limitation);
+        modeContainer.addView(music);
+    }
+
     private void showOledMode() {
         // Welcome hero with the animated Mochi mascot.
         LinearLayout hero = card();
@@ -1323,6 +1453,9 @@ public class MainActivity extends Activity {
 
         // Native alarm controls use the existing firmware API; the embedded web panel stays unchanged.
         addAlarmCard();
+
+        // Spotify launches on the phone; direct remote controls require the Spotify App Remote setup.
+        addSpotifyCard();
 
         // Keep the ESP32 OLED dashboard available below the main companion tools.
         LinearLayout panel = card();
@@ -2583,6 +2716,11 @@ public class MainActivity extends Activity {
                 String message = "Terhubung • firmware v" + json.optString("v", "?")
                         + " • " + json.optInt("klien", 0) + " HP";
                 String details = describeRobotDashboard(json);
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("robot_paired", true)
+                        .putBoolean("pairing_setup_seen", true)
+                        .putBoolean("pairing_skipped", false)
+                        .apply();
                 runOnUiThread(() -> {
                     robotText.setText(message);
                     if (deviceSummary != null) deviceSummary.setText(details);
