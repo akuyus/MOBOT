@@ -158,6 +158,10 @@ check("all destinations use the shared Material You color scheme", all(x in main
 check("legacy illustrated mode banner is no longer mounted", "modeContainer.addView(new ModeThemeView" not in main and "private void addModeHeader(String mode)" in main)
 check("embedded ESP32 dashboard uses Material You color and shape tokens", "--md-primary:#6750A4" in fw and "--md-primary:#D0BCFF" in fw and "var(--md-surface)" in fw and "var(--radius-xl)" in fw and "prefers-reduced-motion" in fw)
 check("dashboard retains all firmware control bindings after visual refresh", all(x in fw for x in ('data-k="pet"','id="beriMakan"','id="beriMinum"','id="temani"','id="istirahatkan"','id="grid"','id="preset"','id="simpanwifi"','id="reset"')))
+check("Deep Sleep duration is persisted and restricted to 60 seconds through 60 minutes", "deepSleepDetik" in fw and "klemInt(cfg.deepSleepDetik, 60, 3600)" in fw and 'prefs.getUShort("dsm"' in fw and 'prefs.putUShort("dsm"' in fw)
+check("Deep Sleep endpoint, timer wake-up and UI action are connected", '#include <esp_sleep.h>' in fw and 'server.on("/api/deep-sleep", HTTP_POST, hDeepSleep);' in fw and "esp_sleep_enable_timer_wakeup" in fw and "esp_deep_sleep_start();" in fw and 'id="deepSleep"' in fw)
+check("Deep Sleep panel warns that GPIO9 BOOT cannot wake ESP32-C3", 'GPIO9 bukan sumber wake-up Deep Sleep' in fw and 'data-k="dsm"' in fw and "60 detik" in fw and "60 menit" in fw)
+check("Bypass Charging remains locked OFF without claiming hardware control", "Bypass Charging" in fw and "OFF · NONAKTIF" in fw and "tidak mengubah rangkaian pengisian fisik" in fw)
 
 check("wallpaper dynamic color is gated to Android 12 and newer", "Build.VERSION.SDK_INT < Build.VERSION_CODES.S" in main and "paletteForModeFallback(mode)" in main)
 check("shared native actions use MaterialButton shape and ripple", "import com.google.android.material.button.MaterialButton;" in main and "setCornerRadius(dp(radiusDp))" in main and "setRippleColor" in main)
