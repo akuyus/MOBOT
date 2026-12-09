@@ -44,13 +44,16 @@ jobs:
           retention-days: 14
       - name: Run Android 11 (API 30) emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners lack KVM; explicitly allow QEMU TCG software emulation.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 30
           target: google_apis
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 900
           disable-animations: true
           script: cd android && gradle --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
 
