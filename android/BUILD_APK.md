@@ -16,6 +16,12 @@ Lapar naik +1 setiap 2 menit, haus +1 setiap 90 detik, capek naik saat terjaga d
 ## Maps GPX
 Importer membaca `trkpt`, `rtept`, lalu `wpt` bila tidak ada track/route. Pratinjau adalah garis rute offline, bukan peta jalan. GPS diperbarui ketika aplikasi berada di depan; saat aplikasi berada di latar belakang atau layar terkunci, pelacakan dijeda dan dilanjutkan ketika aplikasi dibuka kembali. Izin lokasi diminta ketika mulai mengikuti GPX.
 
+## Deep Sleep
+
+Panel dashboard menyediakan durasi tidur 60 detik–60 menit dan tombol **Sleep sekarang**. ESP32-C3 akan memutus Wi-Fi/OLED, lalu bangun kembali melalui timer. Saat tidur, HP tidak dapat mengontrol robot. Tombol BOOT GPIO9 tidak dapat membangunkan chip dari Deep Sleep; gunakan reset/daya untuk bangun lebih cepat.
+
+**Bypass Charging** tetap OFF dan dikunci di panel. Firmware tidak mempunyai koneksi kendali IC charger, sehingga panel tidak mengubah jalur pengisian fisik.
+
 ## Unduh APK
 1. Buka https://github.com/akuyus/MOBOT/actions
 2. Pilih run **Build MOBOT** terbaru.
