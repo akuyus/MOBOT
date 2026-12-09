@@ -8,7 +8,7 @@ PENTING: Ada tiga profil firmware berbeda di repository. Pilih satu profil yang 
 2. Pastikan nama pin pada board benar-benar GPIO/IO yang tertulis, bukan nomor urut fisik.
 3. Siapkan multimeter untuk cek kontinuitas dan tegangan.
 4. Semua modul yang berbagi rangkaian harus memiliki GND bersama dengan ESP32-C3.
-5. Jangan pernah memasukkan 5V ke GPIO ESP32-C3 atau pin 3V3.
+5. Jangan pernah memasukkan 5V ke GPIO ESP32-C3 atau pin 3V3. Datasheet ESP32-C3 mencantumkan 3,6V sebagai batas maksimum absolut pin input; itu batas kerusakan, bukan target tegangan kerja. Gunakan level logika 3,3V.
 6. Gunakan catu daya terpisah sesuai rating untuk amplifier dan motor. Jangan mengambil arus motor/speaker dari pin 3V3.
 7. Periksa datasheet modul. Tegangan VIN tiap breakout bisa berbeda.
 
