@@ -42,16 +42,9 @@ The design-system documents are the source of truth for future native UI migrati
 
 Rancangan tambahan disiapkan pada branch fitur. Baca [spesifikasi fitur v4](docs/MOBOT_V4_FEATURE_SPEC.md), [panduan wiring pemula](docs/MOBOT_V4_WIRING_BEGINNER.md), dan [BOM hardware](docs/MOBOT_V4_HARDWARE_BOM.md). Fitur baru ini masih memerlukan implementasi firmware dan aplikasi Android/Cloud serta validasi hardware; dokumen tersebut bukan klaim bahwa modul sudah aktif pada robot.
 
-## Wiring OLED
+## Wiring lengkap di aplikasi
 
-| OLED SSD1306 | ESP32-C3 SuperMini |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | GPIO0 |
-| SCL | GPIO1 |
-
-Periksa tegangan dan label pin sebelum menyolder.
+Buka **Profil → Panduan perangkat** pada Mochi Buddy untuk langkah wiring lengkap, checklist sebelum power-on, dan profil pin dasar, firmware v2.3, serta v2.4. Semua profil berbagi OLED I²C GPIO0/GPIO1, tetapi pin touch, RTC, audio, motor, dan charger-sense berbeda. **Jangan mencampur pin map antarversi firmware.** File sumber panduan juga tersedia di [MOCHI_WIRING.md](android/app/src/main/assets/MOCHI_WIRING.md).
 
 ## Mood dan kebutuhan
 
