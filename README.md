@@ -13,7 +13,8 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 - **Timer istirahat** — pilihan 5, 10, atau 15 menit dengan hitung mundur di dalam aplikasi. Timer ini bukan alarm latar belakang terjadwal; biarkan aplikasi tetap aktif.
 - **Kebutuhan dan mood** — simulasi lapar, haus, capek, kemarahan karena idle, serta tindakan makan/minum/bermain/istirahat.
 - **Dashboard robot** — saat tombol uji koneksi digunakan, aplikasi membaca versi firmware, fase, ekspresi aktif, antrean, SSID, jumlah klien Wi-Fi, dan kebutuhan dari endpoint lokal.
-- **Google Maps** — membuka aplikasi Google Maps eksternal di HP.
+- **Google Maps eksternal** — membuka aplikasi Google Maps di HP; MOBOT merekam jejak GPS secara terpisah melalui foreground service.
+- **Tema System / Light / Dark** — System mengikuti mode terang/gelap Android, sementara warna netral dapat mengambil Dynamic Color wallpaper pada Android 12+; aksen identitas Mochi tetap terjaga.
 - **Maps via GPX** — impor file GPX, pratinjau jejak offline, pelacakan GPS foreground, dan pengiriman arah kompas serta jarak ke titik berikutnya ke OLED.
 - **Nama pet saat pertama dipasang** — pengguna baru dapat memberi nama companion atau melewati langkah tersebut dan memakai nama default. Nama tersimpan lokal, tampil pada sapaan, dan bisa diganti dari kartu profil.
 - **Audio ekspresif dan tenang** — bunyi klik tab/tombol dan TTS dihapus. Peristiwa penting memakai earcon sintetis lembut dengan pola nada naik/turun yang berbeda (sekitar 0,2–0,3 detik), bukan bunyi beep monoton. Audio bisa dimatikan.
@@ -23,7 +24,7 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 ## Identitas aplikasi
 
 Nama launcher: **Mochi Buddy**  
-Versi aplikasi: **3.0.0**  
+Versi aplikasi: **3.3.0**  
 Deskripsi: *Pendamping robot Mochi untuk ekspresi OLED, perawatan virtual, koneksi ESP32-C3, dan petualangan GPX.*
 
 Favorit, ekspresi terakhir, dan jurnal disimpan lokal pada HP. Aplikasi tidak memerlukan akun atau server cloud.

@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
     private String activeMode = "expression";
     private ModePalette activePalette;
     private boolean lightMode = false;
+    private String themeMode = "system";
     private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
@@ -270,8 +271,19 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         // Material You: apply wallpaper-derived colors on Android 12+.
         DynamicColors.applyToActivityIfAvailable(this);
-        sfxEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("sfx_enabled", true);
-        lightMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("light_mode", false);
+        android.content.SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        sfxEnabled = preferences.getBoolean("sfx_enabled", true);
+        String savedThemeMode = preferences.getString("theme_mode", null);
+        if (savedThemeMode != null && (savedThemeMode.equals("system")
+                || savedThemeMode.equals("light") || savedThemeMode.equals("dark"))) {
+            themeMode = savedThemeMode;
+        } else if (preferences.contains("light_mode")) {
+            // Preserve the explicit preference from versions before the System option existed.
+            themeMode = preferences.getBoolean("light_mode", false) ? "light" : "dark";
+        } else {
+            themeMode = "system";
+        }
+        lightMode = resolveLightMode(themeMode);
         activePalette = paletteForMode("expression");
         buildUi();
         showMode("expression");
@@ -528,8 +540,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         themeToggle = new ThemeToggleView(this);
-        themeToggle.setLightMode(lightMode, false);
-        themeToggle.setOnClickListener(v -> toggleTheme());
+        themeToggle.setThemeMode(themeMode, false);
+        themeToggle.setOnClickListener(v -> showThemeChooser());
         LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(52), dp(38));
         themeLp.leftMargin = dp(5);
         appBar.addView(themeToggle, themeLp);
@@ -615,12 +627,37 @@ public class MainActivity extends Activity {
 
 
 
-    private void toggleTheme() {
-        lightMode = !lightMode;
+    private boolean resolveLightMode(String mode) {
+        if ("light".equals(mode)) return true;
+        if ("dark".equals(mode)) return false;
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMode == Configuration.UI_MODE_NIGHT_NO;
+    }
+
+    private void showThemeChooser() {
+        String[] labels = {"Mengikuti sistem", "Terang", "Gelap"};
+        String[] values = {"system", "light", "dark"};
+        int selected = "light".equals(themeMode) ? 1 : ("dark".equals(themeMode) ? 2 : 0);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tema aplikasi")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    applyThemeMode(values[which]);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
+
+    private void applyThemeMode(String mode) {
+        if (!"system".equals(mode) && !"light".equals(mode) && !"dark".equals(mode)) return;
+        themeMode = mode;
+        lightMode = resolveLightMode(themeMode);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("light_mode", lightMode).apply();
+                .putString("theme_mode", themeMode)
+                .putBoolean("light_mode", lightMode)
+                .apply();
         activePalette = paletteForMode(activeMode);
-        if (themeToggle != null) themeToggle.setLightMode(lightMode, true);
+        if (themeToggle != null) themeToggle.setThemeMode(themeMode, true);
         applyThemeToView(rootLayout);
         applyWindowTheme();
     }
@@ -2612,11 +2649,16 @@ public class MainActivity extends Activity {
             setContentDescription("Beralih ke mode gelap");
         }
 
+        void setThemeMode(String mode, boolean animate) {
+            boolean light = resolveLightMode(mode);
+            setLightMode(light, animate);
+            String label = "system".equals(mode) ? "mengikuti sistem"
+                    : ("light".equals(mode) ? "terang" : "gelap");
+            setContentDescription("Tema " + label + ". Ketuk untuk memilih tema.");
+        }
+
         void setLightMode(boolean light, boolean animate) {
             float target = light ? 0f : 1f;
-            setContentDescription(light
-                    ? "Tema terang aktif. Ketuk untuk mode gelap."
-                    : "Tema gelap aktif. Ketuk untuk mode terang.");
             if (slideAnimator != null) slideAnimator.cancel();
             if (!animate) {
                 slideProgress = target;
