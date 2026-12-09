@@ -1293,14 +1293,12 @@ public class MainActivity extends Activity {
         music.addView(openSpotify, openLp);
         openSpotify.setOnClickListener(v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:")));
-            } catch (Exception notInstalled) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://open.spotify.com/")));
-                } catch (Exception error) {
-                    toast("Spotify tidak dapat dibuka di perangkat ini.");
-                }
+                // Verified Android App Links open the Spotify app when installed,
+                // otherwise Android opens the Spotify web player in the browser.
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://open.spotify.com/")));
+            } catch (Exception error) {
+                toast("Spotify tidak dapat dibuka di perangkat ini.");
             }
         });
         TextView limitation = text("Kontrol putar/jeda/lagu berikutnya dan reaksi headphone Mochi belum diaktifkan. Tahap itu memerlukan otorisasi Spotify App Remote dan event sentuh dari firmware.",
