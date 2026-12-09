@@ -38,6 +38,7 @@ public final class Android11MaterialCompatibilityTest {
                 .edit()
                 .putBoolean("sfx_enabled", false)
                 .putBoolean("light_mode", false)
+                .putBoolean("intro_video_seen", false)
                 .apply();
 
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -48,6 +49,8 @@ public final class Android11MaterialCompatibilityTest {
 
                     FrameLayout root = (FrameLayout) readField(activity, "rootLayout");
                     assertNotNull("The main activity root must be created", root);
+                    assertNotNull("The intro video/fallback overlay must be created on first launch",
+                            readField(activity, "introContainer"));
                     assertNotNull("The app must use Material 3 bottom navigation",
                             findBottomNavigation(root));
                     assertTrue("Material buttons must be present on the initial screen",
