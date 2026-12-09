@@ -19,6 +19,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.content.ComponentName;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.provider.Settings;
 import android.net.ConnectivityManager;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -156,6 +161,16 @@ public class MainActivity extends Activity {
     private ThemeToggleView themeToggle;
     private boolean showingGuide = false;
     private String firmwareCache;
+    private volatile boolean touchPollBusy = false;
+    private boolean touchPollActive = false;
+    private long lastTouchSequence = -1L;
+    private final Runnable touchPollLoop = new Runnable() {
+        @Override public void run() {
+            if (!touchPollActive) return;
+            pollMochiTouchEvents();
+            mainHandler.postDelayed(this, 900L);
+        }
+    };
 
     private static final class ModePalette {
         final int background, card, cardStroke, muted, text, accent, accentOn;
@@ -1201,6 +1216,55 @@ public class MainActivity extends Activity {
         }
         modeContainer.addView(quick);
 
+        // Music Companion uses Android active media-session controls.
+        LinearLayout musicCard = card();
+        musicCard.addView(sectionTitle("Music Companion"));
+        musicCard.addView(text("Putar Spotify atau aplikasi musik di HP. Mochi memakai ekspresi headphone di OLED; audio tetap keluar melalui HP atau headphone yang dipilih Android.",
+                12, activePalette.muted, false));
+        LinearLayout mediaActions = new LinearLayout(this);
+        mediaActions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton accessMusic = button("Izin musik", false);
+        MaterialButton nextMusic = button("Lagu berikutnya", true);
+        MaterialButton pauseMusic = button("Jeda musik", false);
+        mediaActions.addView(accessMusic, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        nextLp.leftMargin = dp(6);
+        mediaActions.addView(nextMusic, nextLp);
+        LinearLayout.LayoutParams pauseLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        pauseLp.leftMargin = dp(6);
+        mediaActions.addView(pauseMusic, pauseLp);
+        LinearLayout.LayoutParams mediaActionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mediaActionsLp.topMargin = dp(12);
+        musicCard.addView(mediaActions, mediaActionsLp);
+        accessMusic.setOnClickListener(v -> openMediaNotificationAccess());
+        nextMusic.setOnClickListener(v -> sendMediaNext());
+        pauseMusic.setOnClickListener(v -> sendMediaPause());
+        TextView mediaTrack = text("Belum membaca sesi musik aktif.", 11, activePalette.muted, false);
+        mediaTrack.setPadding(0, dp(10), 0, 0);
+        musicCard.addView(mediaTrack);
+        MaterialButton refreshMedia = button("Perbarui status lagu", false);
+        LinearLayout.LayoutParams refreshMediaLp = matchHeight(dp(44));
+        refreshMediaLp.topMargin = dp(8);
+        musicCard.addView(refreshMedia, refreshMediaLp);
+        refreshMedia.setOnClickListener(v -> mediaTrack.setText(describeActiveMediaSession()));
+        LinearLayout robotMusicActions = new LinearLayout(this);
+        robotMusicActions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton robotHeadphones = button("Mochi pakai headphone", true);
+        MaterialButton robotNormal = button("Mode biasa", false);
+        robotMusicActions.addView(robotHeadphones, new LinearLayout.LayoutParams(0, dp(46), 1));
+        LinearLayout.LayoutParams robotNormalLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        robotNormalLp.leftMargin = dp(7);
+        robotMusicActions.addView(robotNormal, robotNormalLp);
+        LinearLayout.LayoutParams robotMusicLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        robotMusicLp.topMargin = dp(8);
+        musicCard.addView(robotMusicActions, robotMusicLp);
+        robotHeadphones.setOnClickListener(v -> setRobotMusicMode(true));
+        robotNormal.setOnClickListener(v -> setRobotMusicMode(false));
+        modeContainer.addView(musicCard);
+        mediaTrack.setText(describeActiveMediaSession());
+
         // Full expression catalog, favorites, recent actions, rest timer and journal.
         addExpressionCatalog();
 
@@ -2159,6 +2223,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        startMochiTouchPolling();
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
         android.content.SharedPreferences tripPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (tripPrefs.getBoolean("trip_recording", false)
@@ -2171,6 +2236,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        stopMochiTouchPolling();
         stopGpxLocationUpdates();
         super.onPause();
     }
@@ -2232,6 +2298,28 @@ public class MainActivity extends Activity {
         caution.addView(text("• Satukan GND ESP32 dan OLED.\\n• Jangan memberi 5 V ke pin logika modul yang hanya menerima 3,3 V.\\n• Periksa pinout board dan urutan label OLED sebelum menyolder.\\n• Firmware mencoba alamat I²C 0x3C dan 0x3D.",
                 13, activePalette.muted, false));
         modeContainer.addView(caution);
+
+        LinearLayout wiringDetails = card();
+        wiringDetails.addView(sectionTitle("Langkah wiring lengkap"));
+        wiringDetails.addView(text(
+                "Pilih profil yang sama dengan firmware yang dipasang. Pin Profile 2.3 dan 2.4 berbeda dan tidak boleh dicampur.",
+                13, activePalette.muted, false));
+        String wiringGuide;
+        try {
+            wiringGuide = readAsset("MOCHI_WIRING.md");
+        } catch (IOException e) {
+            wiringGuide = "Panduan wiring tidak dapat dibaca. Buka ulang aplikasi atau salin file panduan dari paket.";
+        }
+        TextView wiringBody = text(wiringGuide, 13, activePalette.text, false);
+        wiringBody.setLineSpacing(dp(4), 1.0f);
+        wiringBody.setTextIsSelectable(true);
+        wiringBody.setPadding(dp(14), dp(14), dp(14), dp(14));
+        wiringBody.setBackground(roundRect(activePalette.innerCard, activePalette.cardStroke, 18));
+        LinearLayout.LayoutParams wiringBodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wiringBodyLp.topMargin = dp(12);
+        wiringDetails.addView(wiringBody, wiringBodyLp);
+        modeContainer.addView(wiringDetails);
 
         LinearLayout code = card();
         code.addView(sectionTitle("Firmware lengkap"));
@@ -2408,6 +2496,160 @@ public class MainActivity extends Activity {
         host = host.replace("http://", "").replace("https://", "");
         while (host.endsWith("/")) host = host.substring(0, host.length() - 1);
         return host.isEmpty() ? "192.168.4.1" : host;
+    }
+
+    private void startMochiTouchPolling() {
+        if (touchPollActive) return;
+        touchPollActive = true;
+        lastTouchSequence = -1L;
+        mainHandler.post(touchPollLoop);
+    }
+
+    private void stopMochiTouchPolling() {
+        touchPollActive = false;
+        mainHandler.removeCallbacks(touchPollLoop);
+    }
+
+    private void setRobotMusicMode(boolean enabled) {
+        robotPost("/api/music", "mode=" + (enabled ? "headphones" : "normal"));
+        setStatus(enabled
+                ? "Music Companion aktif di Mochi. Putar musik pada HP untuk mulai."
+                : "Mochi kembali ke ekspresi biasa.");
+    }
+
+    private void pollMochiTouchEvents() {
+        if (touchPollBusy) return;
+        touchPollBusy = true;
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String host = getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .getString("robot_host", "192.168.4.1");
+                Network network = findWifiNetworkForHost(host);
+                if (network == null) return;
+                connection = (HttpURLConnection) network.openConnection(
+                        new URL("http://" + host + "/api/info"));
+                connection.setConnectTimeout(1800);
+                connection.setReadTimeout(1800);
+                connection.setRequestMethod("GET");
+                int responseCode = connection.getResponseCode();
+                if (responseCode < 200 || responseCode >= 300) return;
+                StringBuilder response = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+                JSONObject info = new JSONObject(response.toString());
+                long sequence = info.optLong("touchSeq", -1L);
+                int gesture = info.optInt("touchGesture", 0);
+                boolean music = info.optInt("music", 0) == 1;
+                if (sequence < 0) return;
+                if (lastTouchSequence < 0) {
+                    lastTouchSequence = sequence;
+                } else if (sequence != lastTouchSequence) {
+                    lastTouchSequence = sequence;
+                    runOnUiThread(() -> handleMochiTouchGesture(gesture, music));
+                }
+            } catch (Exception ignored) {
+                // Wi-Fi can be disconnected, or an older firmware may not expose touchSeq yet.
+            } finally {
+                if (connection != null) connection.disconnect();
+                touchPollBusy = false;
+            }
+        });
+    }
+
+    private void handleMochiTouchGesture(int gesture, boolean music) {
+        if (gesture == 1) {
+            toast("Mochi merasakan elusanmu 💚");
+        } else if (music && gesture == 2) {
+            sendMediaNext();
+        } else if (music && gesture >= 3) {
+            sendMediaPause();
+        }
+    }
+
+    private boolean hasMediaNotificationAccess() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return enabled != null && enabled.contains(getPackageName());
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void openMediaNotificationAccess() {
+        if (hasMediaNotificationAccess()) {
+            setStatus("Izin Notification Access untuk musik sudah aktif.");
+            toast("Akses musik siap.");
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            setStatus("Aktifkan Mochi Buddy pada Notification Access, lalu kembali ke aplikasi.");
+        } catch (Exception e) {
+            setStatus("Pengaturan Notification Access tidak dapat dibuka: " + e.getMessage());
+        }
+    }
+
+    private MediaController getActiveMediaController() {
+        if (!hasMediaNotificationAccess()) return null;
+        try {
+            MediaSessionManager manager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (manager == null) return null;
+            List<MediaController> sessions = manager.getActiveSessions(
+                    new ComponentName(this, MochiMediaNotificationListener.class));
+            MediaController fallback = null;
+            for (MediaController controller : sessions) {
+                if (fallback == null) fallback = controller;
+                android.media.session.PlaybackState state = controller.getPlaybackState();
+                if (state != null && state.getState() == android.media.session.PlaybackState.STATE_PLAYING) return controller;
+            }
+            return fallback;
+        } catch (Exception ignored) { return null; }
+    }
+
+    private String describeActiveMediaSession() {
+        if (!hasMediaNotificationAccess()) return "Izin belum aktif. Ketuk Izin musik, lalu aktifkan Mochi Buddy pada Notification Access.";
+        MediaController controller = getActiveMediaController();
+        if (controller == null) return "Tidak ada sesi media aktif. Mulai Spotify atau aplikasi musik lain terlebih dahulu.";
+        MediaMetadata metadata = controller.getMetadata();
+        String title = metadata == null ? null : metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String artist = metadata == null ? null : metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        String label = controller.getPackageName();
+        if (title != null && !title.isEmpty()) label = title + (artist == null || artist.isEmpty() ? "" : " — " + artist);
+        android.media.session.PlaybackState state = controller.getPlaybackState();
+        boolean playing = state != null && state.getState() == android.media.session.PlaybackState.STATE_PLAYING;
+        return (playing ? "Sedang diputar · " : "Sesi media · ") + label;
+    }
+
+    private void sendMediaNext() {
+        MediaController controller = getActiveMediaController();
+        if (controller == null) {
+            if (!hasMediaNotificationAccess()) openMediaNotificationAccess();
+            else toast("Mulai aplikasi musik terlebih dahulu.");
+            return;
+        }
+        try {
+            controller.getTransportControls().skipToNext();
+            setStatus("Perintah NEXT dikirim ke " + controller.getPackageName() + ".");
+        } catch (Exception e) {
+            setStatus("Aplikasi media tidak menerima perintah NEXT: " + e.getMessage());
+        }
+    }
+
+    private void sendMediaPause() {
+        MediaController controller = getActiveMediaController();
+        if (controller == null) {
+            if (!hasMediaNotificationAccess()) openMediaNotificationAccess();
+            else toast("Tidak ada sesi musik aktif.");
+            return;
+        }
+        try {
+            controller.getTransportControls().pause();
+            setStatus("Perintah jeda dikirim ke " + controller.getPackageName() + ".");
+        } catch (Exception e) {
+            setStatus("Aplikasi media tidak menerima perintah jeda: " + e.getMessage());
+        }
     }
 
     private void testRobotConnection() {

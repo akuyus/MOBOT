@@ -16,6 +16,9 @@ Profil perangkat: **ESP32-C3 SuperMini + satu OLED SSD1306 128×64 I²C**. Tidak
 - **Google Maps** — membuka aplikasi Google Maps eksternal di HP.
 - **Maps via GPX** — impor file GPX, pratinjau jejak offline, pelacakan GPS foreground, dan pengiriman arah kompas serta jarak ke titik berikutnya ke OLED.
 - **Nama pet saat pertama dipasang** — pengguna baru dapat memberi nama companion atau melewati langkah tersebut dan memakai nama default. Nama tersimpan lokal, tampil pada sapaan, dan bisa diganti dari kartu profil.
+- **Wi-Fi rumah dan Cloud pairing** — portal lokal menyimpan SSID/sandi router, mempertahankan hotspot setup, dan menautkan kode pairing ke Mochi Cloud memakai HTTPS dengan verifikasi sertifikat. Firmware polling antrean command/status untuk ekspresi, Music Companion, dan mode Wi-Fi power-save; alarm RTC/audio lokal masih memerlukan implementasi berikutnya.
+- **Sensor sentuh TTP223** — satu sentuhan memicu reaksi elusan. Saat Music Companion aktif, dua ketukan meminta lagu berikutnya dan tiga ketukan menjeda musik melalui Mochi Buddy Android; biarkan aplikasi terbuka di depan pada jaringan Wi-Fi robot.
+- **Music Companion Android** — membaca sesi musik eksternal setelah pengguna mengaktifkan Notification Access, menampilkan judul lagu, mengirim NEXT, dan menjeda musik. Audio tetap diputar oleh Spotify/aplikasi musik pada HP atau headphone yang dipilih Android; ESP32-C3 tidak menjadi speaker Bluetooth A2DP.
 - **Audio ekspresif dan tenang** — bunyi klik tab/tombol dan TTS dihapus. Peristiwa penting memakai earcon sintetis lembut dengan pola nada naik/turun yang berbeda (sekitar 0,2–0,3 detik), bukan bunyi beep monoton. Audio bisa dimatikan.
 - **Identitas visual** — ikon launcher, avatar, dan maskot memakai ilustrasi robot Mochi yang konsisten; foto potret lama tidak lagi dipakai. Palet navy-teal dengan aksen mint dan coral diterapkan ke kartu, tombol, dan tab.
 - **Profil dan perangkat** — ringkasan fungsi dan wiring dapat dibuka dari kartu profil aplikasi.
@@ -35,16 +38,13 @@ MOBOT's target UI language is **Mochi Material 3**: Material Design 3 semantic f
 
 The design-system documents are the source of truth for future native UI migration. The current Java Views screens have not all been migrated to Material 3 yet; see [design-system/implementation.md](design-system/implementation.md) for the phased rollout and acceptance checklist.
 
-## Wiring OLED
+## MOBOT v4 — Alarm, Touch, Music, dan Power
 
-| OLED SSD1306 | ESP32-C3 SuperMini |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SDA | GPIO0 |
-| SCL | GPIO1 |
+Rancangan tambahan disiapkan pada branch fitur. Baca [spesifikasi fitur v4](docs/MOBOT_V4_FEATURE_SPEC.md), [panduan wiring pemula](docs/MOBOT_V4_WIRING_BEGINNER.md), dan [BOM hardware](docs/MOBOT_V4_HARDWARE_BOM.md). Fitur baru ini masih memerlukan implementasi firmware dan aplikasi Android/Cloud serta validasi hardware; dokumen tersebut bukan klaim bahwa modul sudah aktif pada robot.
 
-Periksa tegangan dan label pin sebelum menyolder.
+## Wiring lengkap di aplikasi
+
+Buka **Profil → Panduan perangkat** pada Mochi Buddy untuk langkah wiring lengkap, checklist sebelum power-on, dan profil pin dasar, firmware v2.3, serta v2.4. Semua profil berbagi OLED I²C GPIO0/GPIO1, tetapi pin touch, RTC, audio, motor, dan charger-sense berbeda. **Jangan mencampur pin map antarversi firmware.** File sumber panduan juga tersedia di [MOCHI_WIRING.md](android/app/src/main/assets/MOCHI_WIRING.md).
 
 ## Mood dan kebutuhan
 
@@ -78,6 +78,9 @@ Riwayat trip bersifat lokal di perangkat, tidak diunggah ke cloud. Akurasi jarak
 ESP32 membuat hotspot `mobo` di `192.168.4.1` dengan sandi `12121212`. Pada boot pertama firmware versi ini, kredensial lama diganti satu kali ke nilai tersebut; setelahnya, perubahan SSID/sandi melalui panel firmware akan tetap tersimpan. Sambungkan HP ke hotspot tersebut untuk kontrol lokal.
 
 ## Build dan pemasangan
+
+Firmware v4 menggunakan partition **Huge APP (3 MB, tanpa OTA)** untuk board ESP32-C3 dengan flash 4 MB. Pilih `Tools > Partition Scheme > Huge APP (3MB No OTA/1MB SPIFFS)` sebelum flash. Pastikan ukuran flash board dari datasheet/flash ID; flash update selanjutnya melalui USB.
+
 
 Saat pertama dibuka, aplikasi meminta nama pet. Pengaturan dan riwayat tetap lokal di HP.
 

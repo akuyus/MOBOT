@@ -35,6 +35,12 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <time.h>
+#include <ESP_I2S.h>
+#include <esp_sleep.h>
 
 // ======================= 1. TIPE DATA (taruh di atas semua fungsi) =======================
 enum Fase   : uint8_t { F_AKTIF, F_NGANTUK, F_TIDUR, F_LAYAR_MATI };
@@ -85,14 +91,41 @@ struct Pengaturan {
   uint64_t maskIdle       = ~0ULL;          // bit ke-i = efek nomor i boleh muncul sendiri, hingga 63 efek
   char     ssid[16]       = "mobo"; // SSID hotspot default
   char     sandi[16]      = "12121212";
+  char     homeSsid[33]   = "";
+  char     homePass[65]   = "";
 };
 Pengaturan cfg;
+char cloudDeviceId[68] = "";
+char cloudToken[65] = "";
+uint8_t modeDaya = 1; // 0 responsif, 1 seimbang, 2 hemat (belum deep-sleep)
+
 
 // ======================= 2. PIN, OLED, DATA DASAR =======================
 const int PIN_SDA    = 0;   // OLED SDA
 const int PIN_SCL    = 1;   // OLED SCL
 const int PIN_TOMBOL = 9;   // tombol BOOT bawaan (LOW saat ditekan)
 const int PIN_LED    = 8;   // LED biru bawaan (menyala saat LOW)
+
+const int PIN_TTP223 = 3;   // TTP223 active-high
+const int PIN_RTC_INT = 4;  // DS3231 INT/SQW (active LOW)
+const int PIN_I2S_BCLK = 5, PIN_I2S_LRCK = 6, PIN_I2S_DOUT = 7;
+const uint32_t WAKTU_KETUK_MS = 420;
+bool rtcReady = false;
+bool ntpStarted = false;
+uint32_t tNtpSync = 0, tNtpAttempt = 0;
+String alarmStore = "[]";
+String alarmRingtoneId = "builtin-1";
+String alarmPlayingTone = "builtin-1";
+time_t nextAlarmEpoch = 0;
+bool alarmAktif = false, alarmAudioReady = false, wakeFromTouch = false;
+uint32_t tAlarmStart = 0, tAlarmAudioTick = 0;
+float alarmAudioPhase = 0.0f;
+I2SClass alarmI2S;
+bool musikCompanion = false;
+bool sentuhRaw = false, sentuhStabil = false;
+uint32_t tSentuhRaw = 0, tSentuhTerakhir = 0;
+uint8_t jumlahKetuk = 0, gesturSentuh = 0;
+uint32_t urutanSentuh = 0;
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 uint8_t kebutuhanLapar=18, kebutuhanHaus=14, kebutuhanCapek=8;
@@ -385,6 +418,15 @@ void gambarWajah(uint32_t now) {
   else if(cfg.petAktif && kebutuhanHaus>=70) pesan="HAUS - BERI MINUM";
   else if(cfg.petAktif && kebutuhanCapek>=75) pesan="CAPEK - ISTIRAHAT";
   if(pesan){oled.fillRect(0,55,128,9,SSD1306_BLACK);oled.setTextSize(1);oled.setTextColor(SSD1306_WHITE);oled.setCursor(1,56);oled.print(pesan);}
+  if (musikCompanion) {
+    oled.drawLine(24,17,26,10,SSD1306_WHITE); oled.drawLine(26,10,34,5,SSD1306_WHITE);
+    oled.drawLine(34,5,48,3,SSD1306_WHITE); oled.drawLine(48,3,80,3,SSD1306_WHITE);
+    oled.drawLine(80,3,94,5,SSD1306_WHITE); oled.drawLine(94,5,102,10,SSD1306_WHITE);
+    oled.drawLine(102,10,104,17,SSD1306_WHITE);
+    oled.fillRoundRect(17,17,9,20,3,SSD1306_WHITE);
+    oled.fillRoundRect(102,17,9,20,3,SSD1306_WHITE);
+    oled.setTextSize(1); oled.setTextColor(SSD1306_WHITE); oled.setCursor(111,0); oled.print("♫");
+  }
   tampilkanBilaBerubah();
 }
 
@@ -1251,6 +1293,10 @@ void muatPengaturan() {
   cfg.ledWifi        = prefs.getBool("led", cfg.ledWifi);
   cfg.petAktif       = prefs.getBool("pet", cfg.petAktif);
   cfg.maskIdle       = prefs.getULong64("id64", (uint64_t)prefs.getUInt("idl", 0x7FFFFFFFu));
+  String homeSsid = prefs.getString("hssid", "");
+  String homePass = prefs.getString("hpass", "");
+  snprintf(cfg.homeSsid, sizeof cfg.homeSsid, "%s", homeSsid.c_str());
+  snprintf(cfg.homePass, sizeof cfg.homePass, "%s", homePass.c_str());
   bool wifiMoboV3Applied = prefs.getBool("wmv3", false);
   if (!wifiMoboV3Applied) {
     // Terapkan nilai yang diminta sekali; sesudahnya perubahan lewat panel tetap disimpan.
@@ -1266,6 +1312,13 @@ void muatPengaturan() {
     snprintf(cfg.sandi, sizeof cfg.sandi, "%s", p.c_str());
     rapikanPengaturan();
   }
+  String cloudId = prefs.getString("cloudId", "");
+  String cloudTk = prefs.getString("cloudTk", "");
+  snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", cloudId.c_str());
+  snprintf(cloudToken, sizeof cloudToken, "%s", cloudTk.c_str());
+  modeDaya = prefs.getUChar("pwr", 1);
+  alarmStore = prefs.getString("alrm", "[]");
+  nextAlarmEpoch = (time_t)prefs.getULong64("nxtAl", 0);
 }
 
 void simpanPengaturan() {
@@ -1276,6 +1329,7 @@ void simpanPengaturan() {
   prefs.putULong64("id64", cfg.maskIdle);
   prefs.putUInt("idl", (uint32_t)(cfg.maskIdle & 0xFFFFFFFFULL)); // kompatibilitas firmware lama
   prefs.putString("ssid", cfg.ssid);     prefs.putString("sandi", cfg.sandi);
+  prefs.putString("hssid", cfg.homeSsid); prefs.putString("hpass", cfg.homePass);
   cfgKotor = false;
 }
 
@@ -1331,7 +1385,9 @@ extern const char HALAMAN[] PROGMEM;                  // halaman kontrol, ada di
 
 WebServer server(80);
 const IPAddress IP_AP(192, 168, 4, 1);
-const char VERSI[] = "2.2-oled-gpx";
+const char VERSI[] = "2.3-touch-cloud";
+const char CLOUD_BASE[] = "https://api-v2.appdeploy.ai/app/mochi-cloud-j0k9iu";
+uint32_t tCloudPoll = 0, tCloudStatus = 0;
 uint8_t  aksiTunda = 0;                               // 1 matikan WiFi, 2 mulai ulang WiFi, 3 reset + restart
 uint32_t tAksiTunda = 0, tWifiAktivitas = 0;
 
@@ -1383,10 +1439,10 @@ void hInfo() {                                        // status ringkas, dipangg
     sisa = total > lewat ? total - lewat : 0;
   }
   char b[512]; Buf j(b, sizeof b);
-  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"ssid\":\"",
+  j.f("{\"v\":\"%s\",\"fase\":%d,\"efek\":\"%s\",\"antri\":%d,\"wifiSisa\":%ld,\"klien\":%d,\"pet\":%d,\"lapar\":%u,\"haus\":%u,\"capek\":%u,\"marah\":%d,\"gpx\":%d,\"gpxArah\":\"%s\",\"gpxJarak\":%u,\"gpxTitik\":%u,\"gpxTotal\":%u,\"touchSeq\":%lu,\"touchGesture\":%u,\"music\":%u,\"ssid\":\"",
       VERSI,(int)fase,efekAktif>=0?EFEK[efekAktif].kode:"",nAntri,sisa,(int)WiFi.softAPgetStationNum(),
       cfg.petAktif?1:0,(unsigned)kebutuhanLapar,(unsigned)kebutuhanHaus,(unsigned)kebutuhanCapek,mochiMarah?1:0,
-      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal);
+      gpxAktif?1:0,gpxArah,(unsigned)gpxJarak,(unsigned)gpxTitik,(unsigned)gpxTotal,(unsigned long)urutanSentuh,(unsigned)gesturSentuh,musikCompanion?1u:0u);
   j.aman(cfg.ssid); j.f("\"}");
   kirimJson(b);
 }
@@ -1542,6 +1598,202 @@ void hGpx() {
   kirimJson("{\"ok\":true}");
 }
 
+void hMusic() {
+  sentuhWifi();
+  String mode = server.arg("mode");
+  if (mode == "headphones") {
+    musikCompanion = true;
+    interaksi();
+    const char *reaksi[] = {"senang", "kedipsenyum", "melamun"};
+    mulaiEfekSegera(undiReaksi(reaksi, 3));
+  } else if (mode == "normal") {
+    musikCompanion = false;
+    interaksi();
+  } else {
+    galatJson(400, "mode musik");
+    return;
+  }
+  hashLayar = 0;
+  kirimJson(musikCompanion ? "{\"ok\":true,\"music\":1}" : "{\"ok\":true,\"music\":0}");
+}
+
+bool cloudRequest(const char *method, const String &path, const String &payload, String &response) {
+  if (WiFi.status() != WL_CONNECTED || !cloudDeviceId[0] || !cloudToken[0]) return false;
+  WiFiClientSecure client;
+  client.useBuiltinCACertBundle(); // Validasi sertifikat TLS dengan bundle CA bawaan Espressif.
+  HTTPClient http;
+  if (!http.begin(client, String(CLOUD_BASE) + path)) return false;
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
+  http.addHeader("Authorization", String("Bearer ") + cloudToken);
+  if (payload.length()) http.addHeader("Content-Type", "application/json");
+  int code = !strcmp(method, "GET") ? http.GET() : http.POST(payload);
+  if (code > 0) response = http.getString();
+  http.end();
+  return code >= 200 && code < 300;
+}
+
+void hNetwork() {
+  sentuhWifi();
+  String ssid = server.arg("ssid");
+  String pass = server.arg("password");
+  if (!ssid.length() || ssid.length() > 32 || pass.length() > 63 || (pass.length() > 0 && pass.length() < 8)) {
+    galatJson(400, "wifi rumah tidak valid");
+    return;
+  }
+  snprintf(cfg.homeSsid, sizeof cfg.homeSsid, "%s", ssid.c_str());
+  snprintf(cfg.homePass, sizeof cfg.homePass, "%s", pass.c_str());
+  prefs.putString("hssid", cfg.homeSsid);
+  prefs.putString("hpass", cfg.homePass);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(cfg.homeSsid, cfg.homePass);
+  kirimJson("{\"ok\":true,\"connecting\":true}");
+}
+
+void hCloudPair() {
+  sentuhWifi();
+  if (WiFi.status() != WL_CONNECTED) {
+    galatJson(409, "sambungkan ke wifi rumah terlebih dahulu");
+    return;
+  }
+  String code = server.arg("code");
+  code.trim();
+  code.toUpperCase();
+  if (code.length() != 8) {
+    galatJson(400, "kode pairing harus 8 karakter");
+    return;
+  }
+  JsonDocument requestDoc;
+  requestDoc["code"] = code;
+  requestDoc["mac"] = WiFi.macAddress();
+  requestDoc["name"] = "Mochi";
+  String payload;
+  serializeJson(requestDoc, payload);
+  WiFiClientSecure client;
+  client.useBuiltinCACertBundle();
+  HTTPClient http;
+  if (!http.begin(client, String(CLOUD_BASE) + "/api/device/claim")) {
+    galatJson(503, "cloud tidak dapat dihubungi");
+    return;
+  }
+  http.setConnectTimeout(7000);
+  http.setTimeout(7000);
+  http.addHeader("Content-Type", "application/json");
+  int codeHttp = http.POST(payload);
+  String response = codeHttp > 0 ? http.getString() : "";
+  http.end();
+  if (codeHttp < 200 || codeHttp >= 300) {
+    galatJson(codeHttp > 0 ? codeHttp : 503, "pairing cloud gagal; periksa kode dan koneksi");
+    return;
+  }
+  JsonDocument resultDoc;
+  DeserializationError err = deserializeJson(resultDoc, response);
+  if (err || !resultDoc["deviceId"].is<const char *>() || !resultDoc["token"].is<const char *>()) {
+    galatJson(502, "balasan cloud tidak valid");
+    return;
+  }
+  String deviceId = resultDoc["deviceId"].as<String>();
+  String token = resultDoc["token"].as<String>();
+  if (deviceId.length() > 67 || token.length() != 64) {
+    galatJson(502, "identitas perangkat cloud tidak valid");
+    return;
+  }
+  snprintf(cloudDeviceId, sizeof cloudDeviceId, "%s", deviceId.c_str());
+  snprintf(cloudToken, sizeof cloudToken, "%s", token.c_str());
+  prefs.putString("cloudId", cloudDeviceId);
+  prefs.putString("cloudTk", cloudToken);
+  tCloudPoll = tCloudStatus = 0;
+  kirimJson("{\"ok\":true,\"paired\":true}");
+}
+
+bool jalankanCloudCommand(const String &route, const String &body) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return false;
+  if (route == "/api/music") {
+    String mode = doc["mode"] | "normal";
+    musikCompanion = (mode == "headphones");
+    if (musikCompanion) {
+      interaksi();
+      const char *reaksi[] = {"senang", "kedipsenyum", "melamun"};
+      mulaiEfekSegera(undiReaksi(reaksi, 3));
+    }
+    hashLayar = 0;
+    return true;
+  }
+  if (route == "/api/main") {
+    String kode = doc["k"] | "";
+    int idx = cariEfek(kode.c_str());
+    if (idx < 0 || idx >= JUMLAH_EFEK || EFEK[idx].kat == K_TIDUR) return false;
+    perintahMain(idx);
+    return true;
+  }
+  if (route == "/api/aksi") {
+    String aksi = doc["a"] | "";
+    if (aksi == "acak") perintahMain(acakEfekBebas());
+    else if (aksi == "bangun") bangun();
+    else if (aksi == "tidur") masukFase(F_TIDUR);
+    else return false;
+    return true;
+  }
+  if (route == "/api/alarm") return simpanAlarmCloud(doc);
+  if (route == "/api/power") {
+    String mode = doc["mode"] | "balanced";
+    if (mode == "responsive") modeDaya = 0;
+    else if (mode == "balanced") modeDaya = 1;
+    else if (mode == "saver") modeDaya = 2;
+    else return false;
+    prefs.putUChar("pwr", modeDaya);
+    WiFi.setSleep(modeDaya != 0);
+    return true; // mode saver baru mengaktifkan Wi-Fi power-save; deep-sleep menunggu subsistem alarm.
+  }
+  // Alarm RTC, MicroSD, dan decoder audio belum diaktifkan pada sketch ini.
+  return false;
+}
+
+void loopCloud(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED || !cloudDeviceId[0] || !cloudToken[0]) return;
+  if (sejak(now, tCloudPoll) >= 2500UL) {
+    tCloudPoll = now;
+    String response;
+    if (cloudRequest("GET", String("/api/device/command/") + cloudDeviceId, "", response)) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, response)) {
+        String commandId = doc["commandId"] | "";
+        if (commandId.length()) {
+          String route = doc["command"]["route"] | "";
+          String body = doc["command"]["body"] | "";
+          bool ok = jalankanCloudCommand(route, body);
+          JsonDocument ack;
+          ack["commandId"] = commandId;
+          ack["ok"] = ok;
+          String ackBody;
+          serializeJson(ack, ackBody);
+          String ackResponse;
+          cloudRequest("POST", String("/api/device/ack/") + cloudDeviceId, ackBody, ackResponse);
+        }
+      }
+    }
+  }
+  if (sejak(now, tCloudStatus) >= 15000UL) {
+    tCloudStatus = now;
+    JsonDocument status;
+    status["firmware"] = VERSI;
+    status["phase"] = (int)fase;
+    status["expression"] = efekAktif >= 0 ? EFEK[efekAktif].kode : "";
+    status["homeWifi"] = WiFi.SSID();
+    status["rssi"] = WiFi.RSSI();
+    status["touchSeq"] = urutanSentuh;
+    status["touchGesture"] = gesturSentuh;
+    status["music"] = musikCompanion;
+    status["powerMode"] = modeDaya == 0 ? "responsive" : (modeDaya == 1 ? "balanced" : "saver");
+    String body;
+    serializeJson(status, body);
+    String response;
+    cloudRequest("POST", String("/api/device/status/") + cloudDeviceId, body, response);
+  }
+}
+
 void hWifi() {                                        // dijalankan 0,7 dtk kemudian, setelah balasan terkirim
   sentuhWifi();
   String a = server.arg("a");
@@ -1576,6 +1828,9 @@ void siapkanRute() {
   server.on("/api/aksi", HTTP_POST, hAksi);
   server.on("/api/rawat", HTTP_POST, hRawat);
   server.on("/api/gpx", HTTP_POST, hGpx);
+  server.on("/api/music", HTTP_POST, hMusic);
+  server.on("/api/network", HTTP_POST, hNetwork);
+  server.on("/api/cloud/pair", HTTP_POST, hCloudPair);
   server.on("/api/wifi", HTTP_POST, hWifi);
   server.on("/api/reset", HTTP_POST, hReset);
   server.onNotFound(hTidakAda);
@@ -1586,7 +1841,8 @@ void tampilNotif(Notif n, uint32_t ms) { notif = n; notifSampai = kini + ms; has
 
 void wifiNyala(uint32_t now) {
   if (wifiAktif) return;
-  WiFi.mode(WIFI_AP);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.softAPConfig(IP_AP, IP_AP, IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(cfg.ssid, cfg.sandi, 1, 0, 3)) {
     Serial.println("WiFi: softAP gagal");
@@ -1594,6 +1850,7 @@ void wifiNyala(uint32_t now) {
     return;
   }
   WiFi.setTxPower(WIFI_POWER_8_5dBm);                 // SuperMini: daya pancar penuh sering bikin WiFi tidak stabil
+  if (cfg.homeSsid[0]) WiFi.begin(cfg.homeSsid, cfg.homePass);
   MDNS.begin("mochi");                                // bonus: http://mochi.local
   server.begin();
   wifiAktif = true; tWifiAktivitas = now;
@@ -1606,7 +1863,12 @@ void wifiMati() {
   server.stop();
   MDNS.end();
   WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_OFF);
+  if (cfg.homeSsid[0]) {
+    WiFi.mode(WIFI_STA); // uplink router tetap hidup untuk relay Cloud
+    if (WiFi.status() != WL_CONNECTED) WiFi.begin(cfg.homeSsid, cfg.homePass);
+  } else {
+    WiFi.mode(WIFI_OFF);
+  }
   wifiAktif = false;
   ledWifiTerapkan();
   Serial.println("WiFi mati");
@@ -1630,6 +1892,7 @@ void loopWifi(uint32_t now) {
       wifiMati(); tampilNotif(N_WIFI_OFF, 2000);
     }
   }
+  loopCloud(now);
   if (aksiTunda && sudah(now, tAksiTunda)) {
     uint8_t a = aksiTunda; aksiTunda = 0;
     if (a == 1) { wifiMati(); tampilNotif(N_WIFI_OFF, 2000); }
@@ -1735,6 +1998,347 @@ void cekSerial(uint32_t now) {
   if (angka >= 0 && sejak(now, tAngka) > 400) { interaksi(); antrikanEfek(angka); angka = -1; }   // tanpa Enter pun jalan
 }
 
+uint8_t dsBcdToDec(uint8_t value) {
+  return (uint8_t)(((value >> 4) * 10) + (value & 0x0F));
+}
+
+uint8_t dsDecToBcd(uint8_t value) {
+  return (uint8_t)(((value / 10) << 4) | (value % 10));
+}
+
+bool ds3231ReadTime(time_t &epoch) {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x00);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom((uint8_t)0x68, (uint8_t)7) != 7) return false;
+  uint8_t raw[7];
+  for (uint8_t i = 0; i < 7; i++) raw[i] = (uint8_t)Wire.read();
+
+  struct tm value = {};
+  value.tm_sec = dsBcdToDec(raw[0] & 0x7F);
+  value.tm_min = dsBcdToDec(raw[1] & 0x7F);
+  if (raw[2] & 0x40) {
+    uint8_t hour12 = dsBcdToDec(raw[2] & 0x1F);
+    value.tm_hour = (uint8_t)(hour12 % 12) + ((raw[2] & 0x20) ? 12 : 0);
+  } else {
+    value.tm_hour = dsBcdToDec(raw[2] & 0x3F);
+  }
+  value.tm_wday = (int)dsBcdToDec(raw[3] & 0x07) - 1;
+  value.tm_mday = dsBcdToDec(raw[4] & 0x3F);
+  value.tm_mon = (int)dsBcdToDec(raw[5] & 0x1F) - 1;
+  value.tm_year = (int)dsBcdToDec(raw[6]) + 100;
+  value.tm_isdst = -1;
+  if (value.tm_sec > 59 || value.tm_min > 59 || value.tm_hour > 23 ||
+      value.tm_mon < 0 || value.tm_mon > 11 || value.tm_mday < 1 || value.tm_mday > 31) return false;
+  epoch = mktime(&value);
+  return epoch > 1700000000;
+}
+
+bool ds3231WriteTime(time_t epoch) {
+  struct tm value;
+  localtime_r(&epoch, &value);
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x00);
+  Wire.write(dsDecToBcd((uint8_t)value.tm_sec));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_min));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_hour));
+  Wire.write(dsDecToBcd((uint8_t)(value.tm_wday + 1)));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_mday));
+  Wire.write(dsDecToBcd((uint8_t)(value.tm_mon + 1)));
+  Wire.write(dsDecToBcd((uint8_t)((value.tm_year + 1900) % 100)));
+  return Wire.endTransmission() == 0;
+}
+
+void rtcClearAlarm1Flag();
+
+void ds3231Begin() {
+  pinMode(PIN_RTC_INT, INPUT_PULLUP);
+  setenv("TZ", "WIB-7", 1);
+  tzset();
+  Wire.beginTransmission(0x68);
+  rtcReady = Wire.endTransmission() == 0;
+  if (!rtcReady) {
+    Serial.println("DS3231 belum terdeteksi; alarm berbasis RTC tidak tersedia.");
+    return;
+  }
+  rtcClearAlarm1Flag(); // prevent a stale Alarm1 flag from causing a false alarm after reboot.
+}
+
+bool jadwalkanAlarmBerikutnya();
+
+void ds3231SyncNtp(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!ntpStarted) {
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    ntpStarted = true;
+    tNtpSync = 0;
+  }
+  if (tNtpSync && sejak(now, tNtpSync) < 21600000UL) return;
+  if (tNtpAttempt && sejak(now, tNtpAttempt) < 30000UL) return;
+  tNtpAttempt = now;
+  struct tm ntp;
+  if (!getLocalTime(&ntp, 100)) return;
+  time_t epoch = time(nullptr);
+  if (epoch <= 1700000000) return;
+  if (rtcReady && ds3231WriteTime(epoch)) {
+    tNtpSync = now;
+    jadwalkanAlarmBerikutnya();
+    Serial.println("Jam DS3231 disinkronkan dari NTP; jadwal alarm diperbarui.");
+  }
+}
+
+bool rtcAlarm1Flag() {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom((uint8_t)0x68, (uint8_t)1) != 1) return false;
+  uint8_t status = (uint8_t)Wire.read();
+  return (status & 0x01) != 0;
+}
+
+void rtcClearAlarm1Flag() {
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom((uint8_t)0x68, (uint8_t)1) != 1) return;
+  uint8_t status = (uint8_t)Wire.read();
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0F);
+  Wire.write((uint8_t)(status & (uint8_t)~0x01));
+  Wire.endTransmission();
+}
+
+void rtcProgramAlarm1(time_t epoch) {
+  struct tm value;
+  localtime_r(&epoch, &value);
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x07);
+  Wire.write(dsDecToBcd(0)); // seconds
+  Wire.write(dsDecToBcd((uint8_t)value.tm_min));
+  Wire.write(dsDecToBcd((uint8_t)value.tm_hour));
+  Wire.write((uint8_t)(0x40 | dsDecToBcd((uint8_t)(value.tm_wday + 1)))); // day-of-week match
+  Wire.endTransmission();
+
+  Wire.beginTransmission(0x68);
+  Wire.write((uint8_t)0x0E);
+  Wire.write((uint8_t)0x05); // INTCN + A1IE
+  Wire.endTransmission();
+  rtcClearAlarm1Flag();
+}
+
+bool jadwalkanAlarmBerikutnya() {
+  if (!rtcReady) return false;
+  time_t nowEpoch = 0;
+  if (!ds3231ReadTime(nowEpoch)) return false;
+  struct tm nowLocal;
+  localtime_r(&nowEpoch, &nowLocal);
+  JsonDocument alarmDoc;
+  if (deserializeJson(alarmDoc, alarmStore)) return false;
+  JsonArray alarms = alarmDoc.as<JsonArray>();
+  time_t best = 0;
+  String bestTone = "builtin-1";
+
+  for (JsonObject alarm : alarms) {
+    if (!(alarm["enabled"] | false)) continue;
+    String alarmTime = alarm["time"] | "";
+    if (alarmTime.length() != 5 || alarmTime[2] != ':') continue;
+    int hour = alarmTime.substring(0, 2).toInt();
+    int minute = alarmTime.substring(3, 5).toInt();
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) continue;
+    JsonArray days = alarm["days"].as<JsonArray>();
+    if (days.isNull() || days.size() == 0) continue;
+
+    for (int offset = 0; offset <= 7; offset++) {
+      struct tm candidate = nowLocal;
+      candidate.tm_mday += offset;
+      candidate.tm_hour = hour;
+      candidate.tm_min = minute;
+      candidate.tm_sec = 0;
+      candidate.tm_isdst = -1;
+      time_t candidateEpoch = mktime(&candidate);
+      struct tm candidateLocal;
+      localtime_r(&candidateEpoch, &candidateLocal);
+      bool matchesDay = false;
+      for (JsonVariant day : days) {
+        if (day.as<int>() == candidateLocal.tm_wday) { matchesDay = true; break; }
+      }
+      if (matchesDay && candidateEpoch > nowEpoch && (!best || candidateEpoch < best)) {
+        best = candidateEpoch;
+        bestTone = alarm["ringtoneId"] | "builtin-1";
+      }
+    }
+  }
+
+  nextAlarmEpoch = best;
+  alarmRingtoneId = bestTone;
+  prefs.putULong64("nxtAl", (uint64_t)nextAlarmEpoch);
+  if (best) {
+    rtcProgramAlarm1(best);
+  } else {
+    Wire.beginTransmission(0x68);
+    Wire.write((uint8_t)0x0E);
+    Wire.write((uint8_t)0x04); // INTCN, alarm interrupts disabled.
+    Wire.endTransmission();
+    rtcClearAlarm1Flag();
+  }
+  return best != 0;
+}
+
+bool simpanAlarmCloud(JsonDocument &incoming) {
+  String id = incoming["id"] | "";
+  if (!id.length()) return false;
+  JsonDocument allDoc;
+  if (deserializeJson(allDoc, alarmStore)) return false;
+  JsonArray all = allDoc.as<JsonArray>();
+  int found = -1;
+  for (size_t i = 0; i < all.size(); i++) {
+    if ((String)(all[i]["id"] | "") == id) { found = (int)i; break; }
+  }
+  if (incoming["delete"] | false) {
+    if (found >= 0) all.remove((size_t)found);
+  } else if (found >= 0) {
+    all[(size_t)found].set(incoming.as<JsonObject>());
+  } else {
+    JsonObject item = all.add<JsonObject>();
+    item.set(incoming.as<JsonObject>());
+  }
+  serializeJson(allDoc, alarmStore);
+  prefs.putString("alrm", alarmStore);
+  jadwalkanAlarmBerikutnya();
+  return true;
+}
+
+void mulaiAlarmLokal() {
+  if (alarmAktif || !rtcReady) return;
+  alarmAktif = true;
+  alarmPlayingTone = alarmRingtoneId; // keep the tone for the alarm that just fired
+  tAlarmStart = millis();
+  tAlarmAudioTick = tAlarmStart;
+  alarmAudioPhase = 0.0f;
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  rtcClearAlarm1Flag();
+  jadwalkanAlarmBerikutnya();
+  const char *reaksi[] = {"kaget", "semangat", "senang"};
+  mulaiEfekSegera(undiReaksi(reaksi, 3));
+  hashLayar = 0;
+}
+
+void hentikanAlarmLokal() {
+  if (!alarmAktif) return;
+  alarmAktif = false;
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  interaksi();
+  const char *reaksi[] = {"senang", "kedipsenyum", "bangga"};
+  mulaiEfekSegera(undiReaksi(reaksi, 3));
+  hashLayar = 0;
+  Serial.println("Alarm dihentikan oleh sentuhan TTP223.");
+}
+
+void cekAlarmLokal(uint32_t now) {
+  if (!rtcReady || alarmAktif || !nextAlarmEpoch) return;
+  time_t epoch = 0;
+  bool dueByClock = ds3231ReadTime(epoch) && epoch >= nextAlarmEpoch;
+  if (rtcAlarm1Flag() || digitalRead(PIN_RTC_INT) == LOW || dueByClock) {
+    mulaiAlarmLokal();
+  }
+}
+
+void loopAlarmAudio(uint32_t now) {
+  if (!alarmAktif || sejak(now, tAlarmAudioTick) < 16UL) return;
+  tAlarmAudioTick = now;
+  if (!alarmAudioReady) {
+    alarmI2S.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT);
+    alarmAudioReady = alarmI2S.begin(
+        I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    if (!alarmAudioReady) return;
+  }
+
+  static const uint16_t notes[6][4] = {
+    {784, 988, 1175, 988},
+    {659, 784, 988, 784},
+    {1046, 1318, 1568, 1318},
+    {784, 988, 784, 1175},
+    {523, 659, 784, 659},
+    {784, 1046, 1318, 1046}
+  };
+  uint8_t preset = 0;
+  if (alarmPlayingTone == "builtin-2") preset = 1;
+  else if (alarmPlayingTone == "builtin-3") preset = 2;
+  else if (alarmPlayingTone == "builtin-4") preset = 3;
+  else if (alarmPlayingTone == "builtin-5") preset = 4;
+  else if (alarmPlayingTone == "builtin-6") preset = 5;
+  uint32_t beat = sejak(now, tAlarmStart) % 1040UL;
+  uint8_t note = (uint8_t)(beat / 260UL);
+  bool rest = (beat % 260UL) >= 205UL;
+  float frequency = rest ? 0.0f : (float)notes[preset][note];
+  static int16_t samples[256];
+  for (size_t i = 0; i < 256; i++) {
+    int16_t sample = 0;
+    if (frequency > 0.0f) {
+      alarmAudioPhase += 6.28318530718f * frequency / 16000.0f;
+      if (alarmAudioPhase >= 6.28318530718f) alarmAudioPhase -= 6.28318530718f;
+      sample = (int16_t)(sinf(alarmAudioPhase) * 6500.0f);
+    }
+    samples[i] = sample;
+  }
+  alarmI2S.write((uint8_t *)samples, sizeof(samples));
+}
+
+void loopDeepSleep(uint32_t now) {
+  if (modeDaya != 2 || alarmAktif || fase != F_TIDUR || !rtcReady || !nextAlarmEpoch) return;
+  if (sejak(now, tAktif) < 60000UL) return;
+  time_t epoch = 0;
+  if (!ds3231ReadTime(epoch)) return;
+  if (nextAlarmEpoch <= epoch + 5) return;
+  uint64_t sleepUs = (uint64_t)(nextAlarmEpoch - epoch) * 1000000ULL;
+  if (sleepUs > 1800000000ULL) sleepUs = 1800000000ULL; // wake every 30 minutes to re-check schedule
+  if (wifiAktif) wifiMati();
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  if (alarmAudioReady) alarmI2S.end();
+  alarmAudioReady = false;
+  oled.ssd1306_command(SSD1306_DISPLAYOFF);
+  esp_sleep_enable_timer_wakeup(sleepUs);
+  esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_TTP223, ESP_GPIO_WAKEUP_GPIO_HIGH);
+  Serial.println("MOBOT Super Hemat: deep-sleep hingga jadwal berikutnya atau sentuhan.");
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
+void cekSentuh(uint32_t now) {
+  bool raw = digitalRead(PIN_TTP223) == HIGH;
+  if (raw != sentuhRaw) {
+    sentuhRaw = raw;
+    tSentuhRaw = now;
+  }
+  if (sentuhStabil != sentuhRaw && sejak(now, tSentuhRaw) >= 40) {
+    sentuhStabil = sentuhRaw;
+    if (sentuhStabil) {
+      if (jumlahKetuk < 3) jumlahKetuk++;
+      tSentuhTerakhir = now;
+    }
+  }
+  if (jumlahKetuk && sejak(now, tSentuhTerakhir) >= WAKTU_KETUK_MS) {
+    uint8_t ketuk = jumlahKetuk;
+    jumlahKetuk = 0;
+    gesturSentuh = ketuk >= 3 ? 3 : (ketuk == 2 ? 2 : 1);
+    urutanSentuh++;
+    if (ketuk == 1) {
+      if (alarmAktif) {
+        hentikanAlarmLokal();
+      } else {
+        interaksi();
+        const char *reaksi[] = {"senang", "kedipsenyum", "ketawa", "semangat"};
+        mulaiEfekSegera(undiReaksi(reaksi, 4));
+      }
+    } else if (!musikCompanion) {
+      interaksi();
+      mulaiEfekSegera(idxKaget);
+    }
+    hashLayar = 0;
+  }
+}
+
 // ======================= 16. SETUP + LOOP =======================
 void setup() {
   if (CPU_MHZ) setCpuFrequencyMhz(CPU_MHZ);           // hemat arus; harus paling awal sebelum WiFi/I2C dipakai
@@ -1742,10 +2346,20 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, HIGH);                        // LED mati
   pinMode(PIN_TOMBOL, INPUT_PULLUP);
+  pinMode(PIN_TTP223, INPUT_PULLDOWN);
+  wakeFromTouch = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
+  sentuhRaw = sentuhStabil = wakeFromTouch ? false : (digitalRead(PIN_TTP223) == HIGH);
 
-  muatPengaturan();                                   // baca pengaturan tersimpan (atau nilai bawaan)
+  muatPengaturan();
+  if (wakeFromTouch) {
+    modeDaya = 1;
+    prefs.putUChar("pwr", modeDaya);
+    tSentuhRaw = millis() - 60;
+  }                                   // baca pengaturan tersimpan (atau nilai bawaan)
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(400000);
+  ds3231Begin();
+  if (rtcReady) jadwalkanAlarmBerikutnya();
   if (!mulaiOled()) galatOled();
   if (cfg.putarLayar) oled.setRotation(2);
   randomSeed(esp_random());
@@ -1762,12 +2376,18 @@ void setup() {
   for (int i = 0; i < P_JUMLAH; i++) { cur[i] = NILAI_DASAR[i]; tgt[i] = cur[i]; kk[i] = K_DASAR[i]; }
   cur[P_BL] = cur[P_BR] = 0;                          // baru menyala: mata membuka pelan
   tMasukFase = now; tAktif = now;
+  if (modeDaya == 2 && !wakeFromTouch) fase = F_TIDUR;
   tTambahLapar = tTambahHaus = tTambahCapek = tSimpanKebutuhan = now;
   tKedip = now + rnd(1500, 3000); tLirik = now + 800; tGetar = now + 500;
   jadwalAksi(now);
   tAksi = now + rnd(4000, 7000);                      // aksi idle pertama cepat, biar kelihatan
 
-  if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka (arus puncak tidak bertabrakan)
+  if (cfg.wifiAwal) tWifiAwal = now + 1500;           // WiFi menyala setelah mata terbuka
+  else if (cfg.homeSsid[0]) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(cfg.homeSsid, cfg.homePass);
+  }
   Serial.println("Mochi v2.2 OLED + GPX siap. Diam 3 menit = marah; BOOT: ketuk=kaget, tahan=senang, 3 dtk=WiFi, 10 dtk=reset.");
 }
 
@@ -1777,10 +2397,15 @@ void loop() {
   uint32_t now = kini;
   cekTombol(now);
   cekSerial(now);
+  cekSentuh(now);
   cekKebutuhan(now);
   cekMoodMarah(now);
   cekFase(now);
   loopWifi(now);
+  ds3231SyncNtp(now);
+  cekAlarmLokal(now);
+  loopAlarmAudio(now);
+  loopDeepSleep(now);
   if (cfgKotor && sejak(now, tCfgKotor) > 1500) simpanPengaturan();
   if (tWifiAwal && sudah(now, tWifiAwal)) { tWifiAwal = 0; wifiNyala(now); if (wifiAktif) tInfoAwal = now + 400; }
   if (tInfoAwal && sudah(now, tInfoAwal)) { tInfoAwal = 0; if (wifiAktif) tampilNotif(N_WIFI_ON, 6000); }
@@ -1967,6 +2592,17 @@ summary{font-weight:650;font-size:14px;padding:10px 0;color:var(--md-on-surface)
   <label>Nama WiFi (1–14 karakter)<input type="text" id="ssid" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <label>Kata sandi (8–14 karakter)<input type="text" id="sandi" maxlength="14" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   <div class="baris"><button class="btn" id="simpanwifi">Simpan nama dan sandi</button></div>
+  <hr>
+  <h3>Wi-Fi rumah · koneksi internet</h3>
+  <p class="kecil">Hotspot konfigurasi dapat tetap aktif sementara Mochi bergabung ke router rumah. Kredensial disimpan lokal di ESP32.</p>
+  <label>SSID router rumah<input id="homeSsid" maxlength="32" autocomplete="off" autocapitalize="off"></label>
+  <label>Kata sandi router rumah<input id="homePass" type="password" maxlength="63" autocomplete="new-password"></label>
+  <div class="baris"><button class="btn" id="simpanHome">Sambungkan ke Wi-Fi rumah</button></div>
+  <hr>
+  <h3>Hubungkan ke Mochi Cloud</h3>
+  <p class="kecil">Buat kode pairing di website Mochi Cloud, lalu masukkan kode 8 karakter di sini. Proses memakai HTTPS dengan verifikasi sertifikat.</p>
+  <label>Kode pairing Cloud<input id="cloudCode" maxlength="8" autocapitalize="characters" autocomplete="off"></label>
+  <div class="baris"><button class="btn" id="pairCloud">Pair ke Cloud</button></div>
   <div class="baris"><button class="btn" id="ulang">Terapkan sekarang</button><button class="btn" id="mati">Matikan WiFi</button></div>
   <p class="kecil">Nama dan sandi baru berlaku setelah WiFi dimulai ulang, dan iPhone akan terputus. Tahan tombol BOOT 3 detik untuk menyalakan atau mematikan WiFi. Lupa sandi? Tahan BOOT 10 detik untuk reset.</p>
   <div class="baris"><button class="btn" id="reset">Reset semua pengaturan</button></div>
@@ -2141,6 +2777,19 @@ $('#simpanwifi').onclick=()=>{
   if(s.length<1||s.length>14||/["\\]/.test(s+p))return toast('Nama 1–14 karakter, tanpa " atau \\');
   if(p.length<8||p.length>14)return toast('Sandi harus 8–14 karakter');
   simpan({ssid:s,sandi:p});
+};
+$('#simpanHome').onclick=async()=>{
+  const ssid=$('#homeSsid').value.trim(),password=$('#homePass').value;
+  if(!ssid||ssid.length>32)return toast('SSID rumah harus 1–32 karakter');
+  if(password.length>0&&password.length<8)return toast('Sandi Wi-Fi minimal 8 karakter');
+  try{await api('/api/network',{ssid,password});toast('Mencoba tersambung ke router rumah…')}
+  catch(_){toast('Pengaturan Wi-Fi rumah gagal disimpan')}
+};
+$('#pairCloud').onclick=async()=>{
+  const code=$('#cloudCode').value.trim().toUpperCase();
+  if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))return toast('Kode pairing harus 8 karakter');
+  try{await api('/api/cloud/pair',{code});$('#cloudCode').value='';toast('Mochi berhasil dipasangkan ke Cloud')}
+  catch(_){toast('Pairing gagal. Pastikan Wi-Fi rumah terhubung dan kode masih berlaku.')}
 };
 konfirm($('#ulang'),async()=>{try{await api('/api/wifi',{a:'ulang'});toast('WiFi dimulai ulang…')}catch(_){}});
 konfirm($('#mati'),async()=>{try{await api('/api/wifi',{a:'mati'});toast('WiFi dimatikan')}catch(_){}});
