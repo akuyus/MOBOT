@@ -619,30 +619,6 @@ public class MainActivity extends Activity {
         mainHandler.postDelayed(() -> promptPetNameIfNeeded(false), 180L);
     }
 
-    @Override
-    protected void onPause() {
-        if (introVideo != null) {
-            try {
-                if (introVideo.isPlaying()) {
-                    introVideo.pause();
-                    introWasPlaying = true;
-                }
-            } catch (RuntimeException ignored) { }
-        }
-        super.onPause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (introVideo != null && introWasPlaying && !introDismissed) {
-            introWasPlaying = false;
-            try {
-                introVideo.start();
-            } catch (RuntimeException ignored) { }
-        }
-    }
-
     private void buildUi() {
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(activePalette.background);
@@ -2309,6 +2285,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (introVideo != null && introWasPlaying && !introDismissed) {
+            introWasPlaying = false;
+            try {
+                introVideo.start();
+            } catch (RuntimeException ignored) { }
+        }
         if (gpxTracking && !gpxLocationUpdatesRegistered) beginGpxLocationUpdates();
         android.content.SharedPreferences tripPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (tripPrefs.getBoolean("trip_recording", false)
@@ -2321,6 +2303,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (introVideo != null) {
+            try {
+                if (introVideo.isPlaying()) {
+                    introVideo.pause();
+                    introWasPlaying = true;
+                }
+            } catch (RuntimeException ignored) { }
+        }
         stopGpxLocationUpdates();
         super.onPause();
     }
